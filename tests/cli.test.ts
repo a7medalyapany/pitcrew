@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  realpath,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,13 +15,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import { CLI_NAME, PROJECT_NAME } from "../src/identity.js";
 
 const cliEntry = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-const tsxLoader = fileURLToPath(import.meta.resolve("tsx"));
+const tsxLoader = import.meta.resolve("tsx");
 const temporaryDirectories: string[] = [];
 
 async function makeTarget(): Promise<string> {
   const target = await mkdtemp(join(tmpdir(), "pitcrew-cli-"));
-  temporaryDirectories.push(target);
-  return target;
+  const canonicalTarget = await realpath(target);
+
+  temporaryDirectories.push(canonicalTarget);
+  return canonicalTarget;
 }
 
 function runCli(args: string[], cwd: string) {
