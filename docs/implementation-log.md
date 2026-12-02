@@ -654,6 +654,97 @@ M4.0 was a targeted foundation refactor approved before beginning the lifecycle 
 - Recorded the completed foundation slices, changed-file scope, verification, and known limitations in the implementation log and roadmap.
 - Documentation-only; no production code, tests, adapters, or fixtures are changed by this closeout.
 
+## M4.1 — Read-only installation check
+
+**Status: Done**
+
+M4.1 adds a read-only inspection command for existing Pitcrew installations. It reports installation health and inspection issues without repairing, changing, or deleting project content.
+
+### M4.1.1 — Installation inspection engine
+
+- Added `src/inspection/installation-check.ts` and its inspection tests.
+- Introduced a typed installation check report with global statuses:
+  - `healthy`
+  - `attention-required`
+  - `invalid`
+  - `incomplete`
+  - `not-installed`
+- Inspects installation metadata and validates manifest/config consistency.
+- Inspects exact manifest-recorded destinations and classifies file states, including unchanged, modified, missing, unreadable, unsupported, unsafe-path, and wrong-type.
+- Verifies installed file hashes and managed baseline integrity.
+- Reports issues without attempting repairs or inferring installation ownership from arbitrary project files.
+- Reuses the M4.0 safe inspection primitives and shared path policy.
+
+### M4.1.2 — Transaction and adapter capability inspection
+
+- Added bounded, read-only inspection of direct transaction journal entries under `.agent-workflow/transactions/`.
+- Validates journal identity, schema, status, timestamps, entries, destinations, hashes, and backup-path consistency.
+- Reports interrupted and incomplete transactions as attention-required; malformed or unsafe journal data is treated as invalid.
+- Does not read backup contents, execute recovery actions, clean up journals, or expose journal failure details.
+- Added adapter capability reporting based on the actual adapter registry and selected manifest adapters.
+- Keeps target-tool support separate from Pitcrew integration status. Capability reporting is informational and does not independently change installation health.
+- Added transaction inspection and adapter capability tests, including bounds, symlink, read-only, and immutability coverage.
+
+### M4.1.3 — `check` CLI integration
+
+- Added `src/commands/check.ts` for command orchestration, safe failure mapping, exit-code selection, and human-readable/JSON formatting.
+- Registered the `check` command in `src/cli.ts`.
+- Supported usage:
+
+  ```bash
+  pitcrew check
+  pitcrew check /path/to/project
+  pitcrew check --json
+  pitcrew check /path/to/project --json
+  ```
+
+- Defaults to the current working directory when no target is supplied.
+- Uses target-path resolution directly and does not invoke Git inspection.
+- Human-readable output reports installation status, root, file results, transaction results, selected adapter capabilities, and issues.
+- JSON output serializes the structured inspection report.
+- Operational and unexpected failures use safe messages without exposing raw filesystem errors or stack traces.
+
+### Exit-code contract
+
+| Exit code | Meaning                                                       |
+| --------- | ------------------------------------------------------------- |
+| `0`       | Healthy installation                                          |
+| `1`       | Expected operational failure                                  |
+| `2`       | Attention required, incomplete installation, or not installed |
+| `3`       | Invalid installation metadata or structure                    |
+| `4`       | Unexpected internal failure                                   |
+
+### M4.1.4 — Read-only and security verification
+
+- Added command-level tests for status-to-exit-code mapping, JSON formatting, human-readable formatting, missing targets, and read-only behavior.
+- Added real CLI integration tests using child processes.
+- Verified default working-directory resolution and explicit target resolution.
+- Verified JSON output parsing and safe operational error output.
+- Verified that checking leaves existing target files and directory contents unchanged.
+- The command does not execute project scripts, invoke shell commands, make network requests, repair installations, or modify transaction journals.
+- Inspection continues to use bounded safe reads, sensitive-path exclusions, and symlink protections established in M4.0.
+- The previously documented Node.js parent-directory TOCTOU limitation remains applicable.
+
+### Verification
+
+- **Local verification — user-reported on 2026-12-02:**
+  - `pnpm typecheck` passed.
+  - `pnpm exec vitest run --maxWorkers=1`: 40 test files / 319 tests passed.
+  - `pnpm build` passed.
+  - `git diff --check` passed.
+- **CLI behavior — user-reported:** built CLI was run against a fresh temporary directory. Human-readable and JSON output both reported `not-installed` and returned exit code `2`.
+- **CLI integration tests:** 6 tests passed, covering default target, explicit target, JSON output, safe missing-target errors, and read-only behavior.
+- Hosted CI: not yet recorded for this milestone.
+
+### Scope boundaries
+
+- M4.1 is strictly read-only.
+- It does not implement transaction recovery, three-way updates, `update`, or `uninstall`.
+- It does not infer missing manifest ownership or scan arbitrary project content to guess Pitcrew-managed files.
+- Adapter capability reporting reflects registry declarations, not proof that an external agent tool is installed or operational.
+- M4.2 (three-way text update engine), M4.3 (`update`), M4.4 safe `uninstall`, and M4.5 lifecycle end-to-end tests remain in their original dependency order.
+- `fixtures/landing-main/` was not modified and remains a local reference fixture.
+
 ---
 
 ## Current milestone position
