@@ -1,4 +1,6 @@
 import { createSafeFileReader, SafeFileReadError } from "./read-safe-file.js";
+import { inspectTransactions } from "./transaction-inspection.js";
+import type { TransactionInspection } from "./transaction-inspection.js";
 import { projectConfigSchema } from "../config/schema.js";
 import {
   inspectInstallationState,
@@ -10,6 +12,8 @@ import type {
   InstallationManifest,
   InstallationManifestFile,
 } from "../installation/manifest/schema.js";
+import { inspectAdapterCapabilities } from "./adapter-capability-inspection.js";
+import type { AdapterCapabilityInspection } from "./adapter-capability-inspection.js";
 
 const CONFIG_PATH = ".agent-workflow/config.json";
 const MAX_INSTALLED_FILE_BYTES = 10 * 1024 * 1024;
@@ -51,7 +55,13 @@ export type InstallationCheckIssueCode =
   | "FILE_UNSAFE_PATH"
   | "FILE_WRONG_TYPE"
   | "BASELINE_UNAVAILABLE"
-  | "BASELINE_HASH_MISMATCH";
+  | "BASELINE_HASH_MISMATCH"
+  | "TRANSACTION_INTERRUPTED"
+  | "TRANSACTION_ROLLBACK_INCOMPLETE"
+  | "TRANSACTION_JOURNAL_MISSING"
+  | "TRANSACTION_UNREADABLE"
+  | "TRANSACTION_INVALID"
+  | "TRANSACTION_LIMIT_EXCEEDED";
 
 export interface InstallationCheckIssue {
   readonly code: InstallationCheckIssueCode;
@@ -64,6 +74,8 @@ export interface InstallationCheckReport {
   readonly status: InstallationCheckStatus;
   readonly root: string;
   readonly files: readonly CheckedFile[];
+  readonly transactions: readonly TransactionInspection[];
+  readonly adapters: readonly AdapterCapabilityInspection[];
   readonly issues: readonly InstallationCheckIssue[];
 }
 
@@ -90,6 +102,8 @@ export async function checkInstallation(
           status: "invalid",
           root: targetRoot,
           files: [],
+          transactions: [],
+          adapters: [],
           issues: [manifestIssue(error)],
         });
       case "INVALID_ROOT":
@@ -104,28 +118,60 @@ export async function checkInstallation(
       status: "not-installed",
       root: targetRoot,
       files: [],
+      transactions: [],
+      adapters: [],
       issues: [],
     });
   }
 
   if (state.status === "incomplete") {
+    const transactionReport = await inspectTransactions(targetRoot);
+    const issues: InstallationCheckIssue[] = [
+      {
+        code: "INSTALLATION_INCOMPLETE",
+        severity: "warning",
+        message:
+          "Pitcrew metadata exists, but its installation manifest is missing.",
+        path: ".agent-workflow/manifest.json",
+      },
+      ...transactionReport.issues,
+    ];
+    const status: InstallationCheckStatus = transactionReport.issues.some(
+      (item) => item.severity === "error",
+    )
+      ? "invalid"
+      : "incomplete";
     return freezeReport({
-      status: "incomplete",
+      status,
       root: targetRoot,
       files: [],
-      issues: [
-        {
-          code: "INSTALLATION_INCOMPLETE",
-          severity: "warning",
-          message:
-            "Pitcrew metadata exists, but its installation manifest is missing.",
-          path: ".agent-workflow/manifest.json",
-        },
-      ],
+      transactions: transactionReport.transactions,
+      adapters: [],
+      issues,
     });
   }
 
-  return inspectInstalledFiles(targetRoot, state.manifest);
+  const installedReport = await inspectInstalledFiles(
+    targetRoot,
+    state.manifest,
+  );
+  const transactionReport = await inspectTransactions(targetRoot);
+  const issues = [...installedReport.issues, ...transactionReport.issues];
+  const status: InstallationCheckStatus =
+    installedReport.status === "invalid" ||
+    transactionReport.issues.some((item) => item.severity === "error")
+      ? "invalid"
+      : issues.length > 0
+        ? "attention-required"
+        : "healthy";
+  return freezeReport({
+    status,
+    root: targetRoot,
+    files: installedReport.files,
+    transactions: transactionReport.transactions,
+    adapters: inspectAdapterCapabilities(state.manifest.adapters),
+    issues,
+  });
 }
 
 async function inspectInstalledFiles(
@@ -220,7 +266,14 @@ async function inspectInstalledFiles(
       ? "attention-required"
       : "healthy";
 
-  return freezeReport({ status, root, files, issues });
+  return freezeReport({
+    status,
+    root,
+    files,
+    transactions: [],
+    adapters: [],
+    issues,
+  });
 }
 
 function validateProjectConfig(
@@ -391,6 +444,8 @@ function freezeReport(
   return Object.freeze({
     ...report,
     files: Object.freeze([...report.files]),
+    transactions: Object.freeze([...(report.transactions ?? [])]),
+    adapters: Object.freeze([...(report.adapters ?? [])]),
     issues: Object.freeze([...report.issues]),
   });
 }

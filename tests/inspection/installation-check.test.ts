@@ -1,11 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  mkdir,
-  mkdtemp,
-  realpath,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -21,7 +15,11 @@ async function makeRoot(): Promise<string> {
   return root;
 }
 
-async function put(root: string, relativePath: string, content: string): Promise<void> {
+async function put(
+  root: string,
+  relativePath: string,
+  content: string,
+): Promise<void> {
   const absolutePath = join(root, ...relativePath.split("/"));
   await mkdir(dirname(absolutePath), { recursive: true });
   await writeFile(absolutePath, content, "utf8");
@@ -131,6 +129,28 @@ describe("checkInstallation", () => {
     expect(report.issues).toEqual([]);
   });
 
+  it("reports only selected adapter capabilities without changing installation health", async () => {
+    const root = await makeRoot();
+    await installFixture(root);
+
+    const report = await checkInstallation(root);
+
+    expect(report.status).toBe("healthy");
+    expect(report.adapters.map((adapter) => adapter.id)).toEqual(["generic"]);
+
+    expect(report.adapters[0]?.capabilities.rootInstructions).toEqual({
+      targetSupport: "unknown",
+      integration: { status: "manual" },
+    });
+
+    expect(Object.isFrozen(report.adapters)).toBe(true);
+    expect(
+      Object.isFrozen(
+        report.adapters[0]?.capabilities.rootInstructions.integration,
+      ),
+    ).toBe(true);
+  });
+
   it("reports a modified managed file without changing it", async () => {
     const root = await makeRoot();
     const changed = "# Local edits stay local\n";
@@ -140,8 +160,11 @@ describe("checkInstallation", () => {
 
     expect(report.status).toBe("attention-required");
     expect(report.files[0]?.status).toBe("modified");
-    expect(await import("node:fs/promises").then(({ readFile }) =>
-      readFile(join(root, "docs/guide.md"), "utf8"))).toBe(changed);
+    expect(
+      await import("node:fs/promises").then(({ readFile }) =>
+        readFile(join(root, "docs/guide.md"), "utf8"),
+      ),
+    ).toBe(changed);
   });
 
   it("reports a missing manifest-listed file", async () => {
@@ -184,8 +207,9 @@ describe("checkInstallation", () => {
     const report = await checkInstallation(root);
 
     expect(report.status).toBe("attention-required");
-    expect(report.issues.some((issue) =>
-      issue.code === "BASELINE_UNAVAILABLE")).toBe(true);
+    expect(
+      report.issues.some((issue) => issue.code === "BASELINE_UNAVAILABLE"),
+    ).toBe(true);
   });
 
   it("reports valid but mismatched user config metadata as attention-required", async () => {
@@ -195,8 +219,9 @@ describe("checkInstallation", () => {
     const report = await checkInstallation(root);
 
     expect(report.status).toBe("attention-required");
-    expect(report.issues.some((issue) =>
-      issue.code === "CONFIG_MISMATCH")).toBe(true);
+    expect(
+      report.issues.some((issue) => issue.code === "CONFIG_MISMATCH"),
+    ).toBe(true);
   });
 
   it("reports structurally invalid project config as invalid", async () => {
@@ -206,8 +231,9 @@ describe("checkInstallation", () => {
     const report = await checkInstallation(root);
 
     expect(report.status).toBe("invalid");
-    expect(report.issues.some((issue) =>
-      issue.code === "CONFIG_INVALID")).toBe(true);
+    expect(report.issues.some((issue) => issue.code === "CONFIG_INVALID")).toBe(
+      true,
+    );
   });
 
   it("reports corrupt manifest JSON without exposing parser details", async () => {
