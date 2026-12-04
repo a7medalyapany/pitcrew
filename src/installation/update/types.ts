@@ -46,6 +46,10 @@ export interface UpdateFileDecision {
   readonly reason: string;
 }
 
+export interface PlannedUpdateDecision extends UpdateFileDecision {
+  readonly selectedAction: UpdateAction;
+}
+
 export interface UpdateClassificationResult {
   readonly decisions: readonly UpdateFileDecision[];
   readonly summary: Readonly<Record<UpdateClassification, number>>;
@@ -78,7 +82,7 @@ export interface UpdatePlan {
   readonly templateId: string;
   readonly fromVersion: string;
   readonly toVersion: string;
-  readonly decisions: readonly UpdateFileDecision[];
+  readonly decisions: readonly PlannedUpdateDecision[];
   readonly operations: readonly PlannedUpdateFile[];
   readonly preserved: readonly string[];
   readonly skipped: readonly string[];
