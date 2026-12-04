@@ -13,7 +13,8 @@ function inspection(): UpdateInspection {
     summary: {
       "upstream-only": 1, "local-only": 0, "both-changed": 0,
       unchanged: 0, converged: 0, missing: 0, "upstream-removed": 0,
-      "baseline-unavailable": 0, uninspectable: 0,
+      "baseline-unavailable": 0, "ownership-protected": 0,
+      uninspectable: 0,
     },
     files: [{
       destination: "AGENTS.md",

@@ -15,6 +15,7 @@ export type UpdateClassification =
   | "missing"
   | "upstream-removed"
   | "baseline-unavailable"
+  | "ownership-protected"
   | "uninspectable";
 
 export type UpdateAction =
@@ -28,6 +29,7 @@ export type UpdateAction =
 
 export interface UpdateFileInput {
   readonly destination: string;
+  readonly ownership: "managed" | "shared-entrypoint" | "user-config";
   readonly baselineHash: string | undefined;
   readonly currentHash: string | undefined;
   readonly incomingHash: string | undefined;
@@ -52,7 +54,6 @@ export interface UpdateClassificationResult {
 export interface InspectedUpdateFile extends UpdateFileInput {
   readonly decision: UpdateFileDecision;
   readonly incomingContent?: string;
-  readonly ownership: "managed" | "shared-entrypoint" | "user-config";
 }
 
 export interface UpdateInspection {

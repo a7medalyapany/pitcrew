@@ -10,6 +10,7 @@ const hash = (value: string) => value.repeat(64).slice(0, 64);
 function file(overrides: Partial<UpdateFileInput> = {}): UpdateFileInput {
   return {
     destination: "docs/guide.md",
+    ownership: "managed",
     baselineHash: hash("a"),
     currentHash: hash("a"),
     incomingHash: hash("b"),
@@ -27,6 +28,44 @@ describe("classifyUpdateFile", () => {
       defaultAction: "update",
     });
   });
+
+  it.each(["shared-entrypoint", "user-config"] as const)(
+    "protects %s files from upstream updates",
+    (ownership) => {
+      expect(
+        classifyUpdateFile(
+          file({
+            ownership,
+            currentHash: hash("c"),
+            incomingHash: hash("b"),
+          }),
+        ),
+      ).toMatchObject({
+        classification: "ownership-protected",
+        defaultAction: "keep-local",
+        allowedActions: ["keep-local", "skip", "review"],
+      });
+    },
+  );
+
+  it.each(["shared-entrypoint", "user-config"] as const)(
+    "does not baseline-sync converged %s files",
+    (ownership) => {
+      expect(
+        classifyUpdateFile(
+          file({
+            ownership,
+            currentHash: hash("c"),
+            incomingHash: hash("c"),
+          }),
+        ),
+      ).toMatchObject({
+        classification: "ownership-protected",
+        defaultAction: "keep-local",
+        allowedActions: ["keep-local", "skip", "review"],
+      });
+    },
+  );
 
   it("preserves local content when only local changed", () => {
     expect(
@@ -295,11 +334,16 @@ describe("classifyUpdate", () => {
         currentHash: hash("c"),
         incomingHash: hash("a"),
       }),
+      file({
+        destination: "c.md",
+        ownership: "shared-entrypoint",
+      }),
     ]);
 
     expect(result.summary).toMatchObject({
       "upstream-only": 1,
       "local-only": 1,
+      "ownership-protected": 1,
     });
   });
 

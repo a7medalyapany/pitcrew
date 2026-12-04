@@ -106,13 +106,13 @@ export async function inspectUpdate(
       localState,
       baselineAvailable,
       incomingPresent,
+      ownership: record.classification,
     };
     const decision = classifyUpdate([input]).decisions[0]!;
     files.push(Object.freeze({
       ...input,
       decision,
       ...(rendered ? { incomingContent: rendered.content } : {}),
-      ownership: record.classification,
     }));
   }
 

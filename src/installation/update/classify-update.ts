@@ -64,6 +64,18 @@ export function classifyUpdateFile(input: UpdateFileInput): UpdateFileDecision {
       "The file no longer exists upstream. The local file is preserved.");
   }
 
+  // Shared entrypoints and user configuration are user-controlled.
+  // Never apply managed-file three-way update or baseline-sync semantics.
+  if (input.ownership !== "managed") {
+    return decision(
+      input,
+      "ownership-protected",
+      "keep-local",
+      ["keep-local", "skip", "review"],
+      "This file is user-controlled and cannot be automatically replaced or baseline-synchronized.",
+    );
+  }
+
   const currentHash = input.currentHash.toLowerCase();
   const incomingHash = input.incomingHash!.toLowerCase();
 
@@ -138,6 +150,7 @@ export function classifyUpdate(inputs: readonly UpdateFileInput[]): UpdateClassi
     missing: 0,
     "upstream-removed": 0,
     "baseline-unavailable": 0,
+    "ownership-protected": 0,
     uninspectable: 0,
   };
   for (const item of decisions) summary[item.classification] += 1;
