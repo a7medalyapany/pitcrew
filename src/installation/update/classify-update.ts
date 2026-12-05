@@ -83,7 +83,7 @@ export function classifyUpdateFile(input: UpdateFileInput): UpdateFileDecision {
   // Do not rewrite baseline metadata or create a transaction for a no-op.
   if (
     currentHash === incomingHash &&
-    input.baselineAvailable &&
+    input.baselineState === "verified" &&
     isValidHash(input.baselineHash) &&
     input.baselineHash.toLowerCase() === incomingHash
   ) {
@@ -96,9 +96,19 @@ export function classifyUpdateFile(input: UpdateFileInput): UpdateFileDecision {
     );
   }
 
-  // If local bytes match upstream but the recorded baseline differs or is
-  // unavailable, only the baseline metadata needs to advance.
-  if (currentHash === incomingHash) {
+  // A genuinely missing baseline can be recreated when local bytes already
+  // match upstream. Invalid or unsafe baseline state must never be overwritten.
+  if (currentHash === incomingHash && input.baselineState === "missing") {
+    return decision(
+      input,
+      "converged",
+      "sync-baseline",
+      ["sync-baseline", "keep-local", "skip"],
+      "Local content matches upstream and the recorded baseline is missing. Only baseline metadata needs to be recreated.",
+    );
+  }
+
+  if (currentHash === incomingHash && input.baselineState === "verified") {
     return decision(
       input,
       "converged",
@@ -108,7 +118,7 @@ export function classifyUpdateFile(input: UpdateFileInput): UpdateFileDecision {
     );
   }
 
-  if (!input.baselineAvailable || !isValidHash(input.baselineHash)) {
+  if (input.baselineState !== "verified" || !isValidHash(input.baselineHash)) {
     return decision(input, "baseline-unavailable", "review", ["review", "keep-local", "skip"],
       "The recorded baseline is missing, invalid, or unavailable. Replacement is not safe.");
   }

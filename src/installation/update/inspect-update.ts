@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createSafeFileReader, SafeFileReadError } from "../../inspection/read-safe-file.js";
 import { isSensitiveRelativePath } from "../../inspection/path-policy.js";
-import { inspectInstallationState, readManagedBaseline } from "../manifest/storage.js";
+import { inspectInstallationState, ManifestStorageError, readManagedBaseline } from "../manifest/storage.js";
 import type { RenderedTemplate } from "../../templates/renderer/types.js";
 import { classifyUpdate } from "./classify-update.js";
 import type { InspectedUpdateFile, UpdateFileState, UpdateInspection } from "./types.js";
@@ -86,15 +86,16 @@ export async function inspectUpdate(
     const rendered = incomingByPath.get(record.destination.toLowerCase());
     const incomingPresent = rendered !== undefined;
     let baselineHash: string | undefined;
-    let baselineAvailable = false;
+    let baselineState: "verified" | "missing" | "invalid" | "not-applicable" = "not-applicable";
     if (record.classification === "managed") {
       try {
         await readManagedBaseline(targetRoot, record);
         baselineHash = record.baselineHash;
-        baselineAvailable = true;
-      } catch {
-        // Missing, corrupt, or unsafe baselines all require conservative review.
-        baselineAvailable = false;
+        baselineState = "verified";
+      } catch (error) {
+        baselineState = error instanceof ManifestStorageError && error.code === "BASELINE_MISSING"
+          ? "missing"
+          : "invalid";
       }
     }
 
@@ -104,7 +105,7 @@ export async function inspectUpdate(
       currentHash,
       incomingHash: rendered ? createSha256(rendered.content) : undefined,
       localState,
-      baselineAvailable,
+      baselineState,
       incomingPresent,
       ownership: record.classification,
     };

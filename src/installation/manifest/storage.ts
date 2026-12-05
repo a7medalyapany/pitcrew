@@ -36,6 +36,7 @@ export type ManifestStorageErrorCode =
   | "MANIFEST_TOO_LARGE"
   | "MANIFEST_INVALID"
   | "BASELINE_INVALID"
+  | "BASELINE_MISSING"
   | "BASELINE_HASH_MISMATCH";
 
 export class ManifestStorageError extends Error {
@@ -502,10 +503,13 @@ export async function readManagedBaseline(targetRoot: string, file: Installation
   try {
     result = await reader.read(file.baselinePath, MAX_BASELINE_BYTES);
   } catch (error) {
+    if (error instanceof SafeFileReadError && error.code === "NOT_FOUND") {
+      throw new ManifestStorageError("BASELINE_MISSING", "Managed baseline does not exist.", { path: file.baselinePath }, { cause: error });
+    }
     if (error instanceof SafeFileReadError && (error.code === "UNSAFE_PATH" || error.code === "NOT_REGULAR_FILE")) {
       throw new ManifestStorageError("UNSAFE_PATH", "Managed baseline path is not a safe regular file.", { path: file.baselinePath }, { cause: error });
     }
-    throw new ManifestStorageError("BASELINE_INVALID", "Managed baseline is missing or could not be read safely within the 10 MiB limit.", { path: file.baselinePath }, { cause: error });
+    throw new ManifestStorageError("BASELINE_INVALID", "Managed baseline could not be read safely within the 10 MiB limit.", { path: file.baselinePath }, { cause: error });
   }
   if (result.sha256 !== file.baselineHash.toLowerCase()) {
     throw new ManifestStorageError("BASELINE_HASH_MISMATCH", "Managed baseline content does not match its recorded SHA-256 hash.", { path: file.baselinePath });

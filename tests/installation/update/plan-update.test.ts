@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { planUpdate } from "../../../src/installation/update/index.js";
 import type { UpdateInspection } from "../../../src/installation/update/types.js";
@@ -29,7 +30,7 @@ function inspection(): UpdateInspection {
         currentHash: hash,
         incomingHash: "b".repeat(64),
         localState: "present",
-        baselineAvailable: true,
+        baselineState: "verified",
         incomingPresent: true,
         decision: {
           destination: "AGENTS.md",
@@ -92,4 +93,90 @@ describe("planUpdate", () => {
     expect(plan.operations).toHaveLength(0);
     expect(plan.skipped).toEqual(["AGENTS.md"]);
   });
+
+  it("plans converged baseline sync separately from destination writes", () => {
+    const input = inspection();
+    const content = "# Converged instructions\\n";
+    const incomingHash = createHash("sha256").update(content, "utf8").digest("hex");
+    const convergedInspection: UpdateInspection = {
+      ...input,
+      files: [
+        {
+          ...input.files[0]!,
+          currentHash: incomingHash,
+          incomingHash,
+          incomingContent: content,
+          decision: {
+            destination: "AGENTS.md",
+            classification: "converged",
+            defaultAction: "sync-baseline",
+            allowedActions: ["sync-baseline", "skip"],
+            reason: "Local content already matches incoming upstream content.",
+          },
+        },
+      ],
+    };
+
+    const plan = planUpdate(convergedInspection);
+
+    expect(plan.operations).toHaveLength(0);
+    expect(plan.baselineSyncs).toEqual([
+      {
+        destination: "AGENTS.md",
+        baselinePath: ".agent-workflow/baselines/AGENTS.md",
+        expectedBaseline: { state: "present", hash },
+        nextBaselineHash: incomingHash,
+        content,
+      },
+    ]);
+  });
+
+  it("plans recreation when the inspected baseline is missing", () => {
+    const input = inspection();
+    const content = "# Recreated baseline\n";
+    const incomingHash = createHash("sha256").update(content, "utf8").digest("hex");
+    const missingInspection: UpdateInspection = {
+      ...input,
+      files: [{
+        ...input.files[0]!,
+        baselineState: "missing",
+        baselineHash: undefined,
+        currentHash: incomingHash,
+        incomingHash,
+        incomingContent: content,
+        decision: {
+          destination: "AGENTS.md",
+          classification: "converged",
+          defaultAction: "sync-baseline",
+          allowedActions: ["sync-baseline", "skip"],
+          reason: "Local content matches upstream and baseline is missing.",
+        },
+      }],
+    };
+    const plan = planUpdate(missingInspection);
+    expect(plan.operations).toHaveLength(0);
+    expect(plan.baselineSyncs[0]?.expectedBaseline).toEqual({ state: "missing" });
+  });
+
+  it("rejects baseline sync when incoming content does not match its inspected hash", () => {
+    const input = inspection();
+    const convergedInspection: UpdateInspection = {
+      ...input,
+      files: [
+        {
+          ...input.files[0]!,
+          decision: {
+            destination: "AGENTS.md",
+            classification: "converged",
+            defaultAction: "sync-baseline",
+            allowedActions: ["sync-baseline"],
+            reason: "Local content already matches incoming upstream content.",
+          },
+        },
+      ],
+    };
+
+    expect(() => planUpdate(convergedInspection)).toThrow(/hash does not match/);
+  });
+
 });

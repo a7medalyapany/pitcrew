@@ -15,7 +15,7 @@ function file(overrides: Partial<UpdateFileInput> = {}): UpdateFileInput {
     currentHash: hash("a"),
     incomingHash: hash("b"),
     localState: "present",
-    baselineAvailable: true,
+    baselineState: "verified",
     incomingPresent: true,
     ...overrides,
   };
@@ -159,7 +159,7 @@ describe("classifyUpdateFile", () => {
         file({
           currentHash: hash("c"),
           incomingHash: hash("c"),
-          baselineAvailable: false,
+          baselineState: "missing",
           baselineHash: undefined,
         }),
       ),
@@ -190,7 +190,7 @@ describe("classifyUpdateFile", () => {
         file({
           localState: "missing",
           currentHash: undefined,
-          baselineAvailable: false,
+          baselineState: "missing",
           baselineHash: undefined,
         }),
       ),
@@ -233,11 +233,20 @@ describe("classifyUpdateFile", () => {
     });
   });
 
+  it("requires review when the baseline is invalid for an existing file", () => {
+    expect(
+      classifyUpdateFile(file({ baselineState: "invalid" })),
+    ).toMatchObject({
+      classification: "baseline-unavailable",
+      defaultAction: "review",
+    });
+  });
+
   it("requires review when the baseline is unavailable for an existing file", () => {
     expect(
       classifyUpdateFile(
         file({
-          baselineAvailable: false,
+          baselineState: "missing",
         }),
       ),
     ).toMatchObject({
@@ -316,6 +325,22 @@ describe("classifyUpdateFile", () => {
       classifyUpdateFile(
         file({
           baselineHash: "not-a-hash",
+        }),
+      ),
+    ).toMatchObject({
+      classification: "baseline-unavailable",
+      defaultAction: "review",
+    });
+  });
+
+  it("requires review when local content matches upstream but the baseline is invalid", () => {
+    expect(
+      classifyUpdateFile(
+        file({
+          currentHash: hash("c"),
+          incomingHash: hash("c"),
+          baselineState: "invalid",
+          baselineHash: undefined,
         }),
       ),
     ).toMatchObject({

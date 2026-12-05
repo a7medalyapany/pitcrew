@@ -370,6 +370,14 @@ describe("manifest and baseline readers", () => {
     },
   );
 
+  it("reports a missing managed baseline distinctly", async () => {
+    const root = await makeRoot();
+    const prepared = prepare(root);
+    const record = prepared.manifest.files[0]!;
+    if (record.classification !== "managed") throw new Error("Expected a managed manifest record");
+    await expect(readManagedBaseline(root, record)).rejects.toMatchObject({ code: "BASELINE_MISSING" });
+  });
+
   it("rejects baseline hash mismatches and non-managed records", async () => {
     const root = await makeRoot();
     const prepared = prepare(root);
