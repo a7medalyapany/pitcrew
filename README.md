@@ -13,7 +13,7 @@ Pitcrew is in early development. The initial install workflow (M2.7) and all fou
 
 Adapter compatibility and destination collision coverage are implemented and tested.
 
-No universal skill or subagent content is bundled yet. Claude commands, hooks, permissions, settings, MCP configuration, and global configuration are not installed or modified. Update and uninstall lifecycle commands remain future work.
+No universal skill or subagent content is bundled yet. Claude commands, hooks, permissions, settings, MCP configuration, and global configuration are not installed or modified. The read-only `check` command is implemented. Update planning, valid-journal scope inspection, and the standalone mutation-lock primitive are implemented; journal-gated update execution remains pending resolution of the ambiguous-journal policy. The user-facing update workflow and uninstall remain future work.
 
 Pitcrew preserves existing user content and requires review of the installation preview and exact destination approvals before applying changes.
 
@@ -78,4 +78,4 @@ See [`docs/execution-roadmap.md`](docs/execution-roadmap.md) for milestone statu
 pnpm dev -- init . --dry-run
 ```
 
-The preview prints the exact repeated `--approve <path>` flags required for that project. Copy every one into the next `init` invocation, including generated configuration, manifest, and managed baseline files. Existing `AGENTS.md`/`CLAUDE.md` entrypoints and user configuration are never merged or overwritten automatically. An existing Pitcrew manifest causes `init` to stop; lifecycle updates are a separate milestone.
+The preview prints the exact repeated `--approve <path>` flags required for that project. Copy every one into the next `init` invocation, including generated configuration, manifest, and managed baseline files. Existing `AGENTS.md`/`CLAUDE.md` entrypoints and user configuration are never merged or overwritten automatically. An existing Pitcrew manifest causes `init` to stop; update execution and the interactive update workflow are separate lifecycle work.
