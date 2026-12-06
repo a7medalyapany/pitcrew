@@ -13,7 +13,7 @@ Pitcrew is in early development. The initial install workflow (M2.7) and all fou
 
 Adapter compatibility and destination collision coverage are implemented and tested.
 
-No universal skill or subagent content is bundled yet. Claude commands, hooks, permissions, settings, MCP configuration, and global configuration are not installed or modified. The read-only `check` command is implemented. Update planning, valid-journal scope inspection, and the standalone mutation-lock primitive are implemented; journal-gated update execution remains pending resolution of the ambiguous-journal policy. The user-facing update workflow and uninstall remain future work.
+No universal skill or subagent content is bundled yet. Claude commands, hooks, permissions, settings, MCP configuration, and global configuration are not installed or modified. The read-only `check` command is implemented. Update planning, valid-journal scope inspection, and the standalone mutation-lock primitive are implemented. Journal-gated mutation wiring and update execution remain future work; ambiguous journals will block all mutations in their affected canonical installation root, without automatic recovery. The user-facing update workflow and uninstall remain future work.
 
 Pitcrew preserves existing user content and requires review of the installation preview and exact destination approvals before applying changes.
 

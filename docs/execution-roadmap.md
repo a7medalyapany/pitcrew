@@ -229,14 +229,14 @@ M4.0 is a targeted foundation refactor, not a lifecycle-command implementation o
 | M4.4      | Safe `uninstall`               | Pending     |
 | M4.5      | Lifecycle end-to-end tests     | Pending     |
 
-M4.1 is complete and strictly read-only. M4.2 is decomposed into dependency-ordered outcomes so the ambiguous-journal policy blocks only mutation behavior that depends on it.
+M4.1 is complete and strictly read-only. M4.2 is decomposed into dependency-ordered outcomes; journal policy applies at the mutation boundary while planning and inspection remain independently testable.
 
 | Sub-milestone | Objective | Dependencies | Status |
 | --- | --- | --- | --- |
 | M4.2.1 | Update contracts, deterministic plan identity, incoming-only asset representation, and protected-file classification | M4.2 inspection/classification/planning foundation | Complete |
 | M4.2.2 | Expose validated scope for valid journals and implement pure destination-overlap classification | M4.2.1 | Complete |
 | M4.2.3a | Safe shared mutation-lock primitive: exclusive acquisition, ownership-checked release, and fail-closed stale/invalid lock handling; no auto-steal | Existing transaction boundary and approved lock invariants | Complete |
-| M4.2.3b | Wire mutation coordination to install/update/uninstall, apply valid-journal overlap gating, and execute update transactions with metadata synchronization | M4.2.1, M4.2.2, M4.2.3a, and resolution of ambiguous-journal mutation behavior | Blocked only on ambiguous-journal policy |
+| M4.2.3b | Wire mutation coordination to install/update/uninstall, apply valid-journal overlap gating, and execute update transactions with metadata synchronization | M4.2.1, M4.2.2, M4.2.3a, and the owner-approved ambiguous-journal policy | Ready |
 
 ### M4.2.3a — Shared mutation-lock primitive
 
@@ -250,7 +250,19 @@ M4.1 is complete and strictly read-only. M4.2 is decomposed into dependency-orde
 - **Completion evidence:** focused lock tests, related/full suite as appropriate, typecheck, build, diff check, independent architecture/security/test review, and documented platform limitations.
 - **Status:** complete. The lock primitive is not yet wired into mutation paths; journal-dependent wiring remains in M4.2.3b.
 
-M4.2.1 and M4.2.2 are read-only planning/inspection work and can proceed without resolving ambiguous-journal mutation behavior. M4.2.3 must not mutate until that policy is explicitly resolved. The ambiguous-journal policy remains unresolved; this decomposition does not select a blocking scope or imply a default.
+M4.2.1 and M4.2.2 are read-only planning/inspection work. The owner-approved ambiguous-journal policy is recorded in `docs/ai-handoff/DECISIONS.md`: valid journals use validated destination overlap; an unresolved missing (when authoritatively referenced), unreadable, invalid, or incomplete journal blocks all mutations in its affected canonical installation root. A merely absent journal with no authoritative reference does not indicate an unresolved transaction. The block is per-root, evidence is preserved, and no automatic recovery is allowed. M4.2.3b is ready to implement this policy; no implementation has started.
+
+### M4.2.3b — Journal-aware mutation coordination and update execution
+
+- **Objective:** apply approved lock and journal-scope rules at the transaction boundary, then execute exact approved `UpdatePlan` operations with transactionally consistent manifest and per-file baseline state.
+- **Scope:** integrate the shared mutation lock with existing install mutations and the new update executor; provide the same coordination boundary for future uninstall. Before mutation, inspect transaction metadata for the target installation. For valid journals, block same-root destination overlaps using validated destinations. For an unresolved unreadable, invalid, incomplete, or authoritatively referenced missing journal, block every mutation in that canonical installation root. A missing journal with no authoritative reference is not by itself unresolved. Execute update operations and metadata changes through the existing transaction/backup/rollback boundary; preserve separate `UpdatePlan` and `InstallPlan` contracts.
+- **Dependencies:** M4.2.1, M4.2.2, M4.2.3a, and the owner-approved policy in `docs/ai-handoff/DECISIONS.md`.
+- **Expected files/modules:** `src/installation/transaction/apply-install-plan.ts`, `src/installation/transaction/mutation-lock.ts`, `src/installation/transaction/index.ts`, `src/installation/manifest/storage.ts`, `src/inspection/transaction-inspection.ts`, the update executor under `src/installation/update/`, focused transaction/update tests, and relevant installation-check integration tests. Add or adjust exact paths as implementation requires.
+- **Invariants:** exact destination approvals remain mandatory; immediately revalidate plan identity, paths, ownership, destinations, and baselines; preserve unmanaged destinations; incoming-only adds require explicit approval; update metadata changes only with successful transaction effects; valid-journal scope comes only from fully validated data; ambiguous journal scope comes from the canonical installation metadata location, never malformed fields; do not block other roots; never automatically repair, resume, complete, roll back, rewrite, or delete ambiguous journal state; lock-release failure after commit must not cause rollback.
+- **Acceptance/tests:** valid overlapping journals block same-root mutation; valid disjoint destinations follow the approved overlap policy; unreadable, invalid, incomplete, and authoritatively referenced missing journals block all mutations in that root; an absent journal without an authoritative reference does not itself block; unrelated roots remain operable; exact approvals and stale preconditions are enforced; incoming adds preserve conflicts and require approval; failed writes/rollback preserve evidence and do not advance manifest, baseline, or template version; metadata-only all-skipped/all-preserved updates remain transactional; install and update share one lock; lock acquisition/release and commit/release failure behavior are covered.
+- **Security/failure modes:** malicious journal fields, path traversal, symlink/special-file/collision attacks, unreadable metadata, missing referenced journals, oversized/corrupt journal data, concurrent mutation, lock contention/tampering, stale plan state, backup/rollback failure, and documented portable filesystem TOCTOU limits. Never infer affected destinations from ambiguous journal contents.
+- **Completion evidence:** focused transaction/update tests, related tests, full suite, typecheck, build, diff/fixture checks, and independent architecture/security/test reviews. Record any platform limitations; do not claim race-free filesystem behavior.
+- **Status:** ready. This is a documentation of approved scope; implementation has not started.
 
 M4.3 adds the user-facing interactive update workflow. Local modifications are preserved by default. When an update would replace locally modified content, the user must make an explicit choice; the agreed non-interactive replacement escape hatch is `--force`. Pitcrew's initial release does not include automatic three-way merging. Do not add a merge engine, merge markers, or automatic conflict resolution to this release.
 
@@ -261,10 +273,10 @@ M4.2 acceptance criteria:
 - Apply the established path, ownership, containment, symlink, approval, backup, and transaction protections to new and existing assets.
 - Synchronize manifest and baseline records only after successful transactional execution; failed or rolled-back updates must not claim success in metadata.
 - Detect and report unresolved transactions, preserve journals and recovery evidence, and block conflicting mutations within the same affected Pitcrew installation. Do not automatically resume, complete, or roll back. A dedicated recovery operation is outside M4.2 and requires separate design and approval.
-- For valid journals, scope conflicts using the canonical `targetRoot` and validated operation destinations, including case-insensitive and parent/child path overlap. Missing, unreadable, or invalid journal records may not safely identify affected paths; exact blocking behavior for these ambiguous states remains unresolved and must fail closed pending a reviewed design.
+- For valid journals, scope conflicts using the canonical `targetRoot` and validated operation destinations, including case-insensitive and parent/child path overlap. An unresolved journal that is unreadable, invalid, incomplete, or missing despite an authoritative reference blocks all mutations within its affected canonical installation root because destination disjointness cannot be proven. A missing file with no authoritative transaction reference is not by itself an unresolved transaction. Do not trust malformed journal fields to establish root scope, block unrelated roots, or automatically repair, resume, complete, roll back, rewrite, or delete journal state.
 - Revalidate paths, ownership, destination state, and baseline state immediately before mutation, and reuse the established transaction layer.
 
-M4.2.1, M4.2.2, and M4.2.3a are complete. M4.2.3b, which wires mutation paths to journal scope and executes updates, is the only blocked functionality: behavior for missing, unreadable, invalid, and incomplete transaction journals remains unresolved. The standalone lock primitive is not wired into install/update/uninstall. M4.3 depends on the safe update engine; M4.4 requires safe mutation coordination; M4.5 follows those lifecycle operations.
+M4.2.1, M4.2.2, and M4.2.3a are complete. M4.2.3b, which wires mutation paths to journal scope and executes updates, is the next ready milestone under the approved policy. The standalone lock primitive is not wired into install/update/uninstall. M4.3 depends on the safe update engine; M4.4 requires safe mutation coordination; M4.5 follows those lifecycle operations.
 
 ## Non-negotiable implementation boundaries
 

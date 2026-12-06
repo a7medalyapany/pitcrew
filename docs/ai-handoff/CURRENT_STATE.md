@@ -2,6 +2,12 @@
 
 Snapshot date: 2026-12-06
 
+## Current session update
+
+- PR #1 is open from branch `m4.2.3a-mutation-lock`; its implementation commit `3d9c09f` passed GitHub CI on Linux, macOS, and Windows with Node 22, 24, and 26.
+- The owner approved the ambiguous-journal policy in `DECISIONS.md`.
+- M4.2.3b is the next ready milestone. Its implementation has not started in this session.
+
 ## Repository baseline
 
 Repository:
@@ -107,8 +113,13 @@ This is not the complete update engine.
 
 Valid journals identify a canonical target root and operation destinations, which
 can support destination-scoped conflict detection. Missing, unreadable, or invalid
-journals may not safely identify affected paths; exact blocking behavior in that
-ambiguous case remains unresolved and must fail closed pending design.
+journals may not safely identify affected paths. The owner-approved policy is to
+block every mutation in the affected canonical installation root when an
+unresolved journal is unreadable, invalid, incomplete, or missing despite an
+authoritative reference. A missing journal without such a reference is not by
+itself an unresolved transaction. Do not trust malformed journal fields to
+establish root scope, block unrelated roots, or automatically recover or alter
+ambiguous journal state. See `DECISIONS.md` for the complete decision.
 
 ### Read-only M4.2 audit — 2026-12-06
 
@@ -121,7 +132,7 @@ ambiguous case remains unresolved and must fail closed pending design.
 - M4.2.1 (contracts, plan identity, incoming-only planning, protected-file classification) is complete and independent of journal mutation behavior.
 - M4.2.2 (validated valid-journal scope and pure overlap classification) is complete and remains read-only.
 - M4.2.3a (standalone shared mutation-lock primitive with fail-closed stale/invalid behavior) is complete; it does not select journal behavior and is not wired into mutation paths.
-- M4.2.3b (journal-gated mutation wiring and update transaction execution) alone is blocked by the unresolved ambiguous-journal policy.
+- M4.2.3b (journal-gated mutation wiring and update transaction execution) is now ready under the owner-approved ambiguous-journal policy. No implementation has started.
 
 ### M4.2.1 completion — 2026-12-06
 
@@ -141,11 +152,11 @@ Automatic three-way merging is explicitly excluded.
 - Focused lock tests: 1 file / 9 tests passed. Full suite: 44 files / 392 tests passed. Typecheck and build passed.
 - Independent architect, security, and test reviewers found no blocking findings. POSIX group/other-writable metadata is rejected without changing permissions.
 - The final path check followed by unlink has a documented, unavoidable portable Node TOCTOU window. Lock-release behavior after a committed transaction remains for M4.2.3b.
-- There is no next ready implementation milestone until the ambiguous-journal policy is resolved. No policy option has been chosen.
+- M4.2.3b is the next ready milestone. Its ambiguous-journal policy is approved and recorded in `DECISIONS.md`; its implementation has not started.
 
 ## Immediate next step
 
-No approved independent milestone is ready. The standalone lock primitive is complete but unwired. Continue only after resolving the ambiguous-journal mutation policy needed by M4.2.3b; do not infer a default.
+M4.2.3b is ready. The standalone lock primitive is complete but unwired. The next session may implement the approved journal policy and update transaction execution; it must not begin automatic recovery or modify ambiguous journal evidence.
 
 Inspect:
 
@@ -158,4 +169,8 @@ Inspect:
 - Check command.
 - Relevant tests.
 
-Mutation execution remains gated on an explicit owner decision for ambiguous journals.
+Mutation execution remains unimplemented pending M4.2.3b. Its ambiguous-journal behavior is approved: block all mutations in the affected canonical installation root when an unresolved journal cannot be validated or is missing despite an authoritative reference; preserve evidence and do not automatically recover.
+
+### Owner-approved policy update — 2026-12-06
+
+The owner approved the ambiguous-journal policy now recorded in `DECISIONS.md`. This supersedes the earlier audit's unresolved status. The next ready milestone is M4.2.3b; this update records the decision and does not implement that milestone.

@@ -51,12 +51,15 @@ In progress. M4.2 is decomposed as follows:
 - **M4.2.1 — Update contracts and incoming-only planning:** complete; deterministic plan identity, incoming-only asset representation, and protected-file classification. Read-only.
 - **M4.2.2 — Valid-journal scope inspection:** complete; expose validated scope for valid journals and classify destination overlap. Read-only.
 - **M4.2.3a — Shared mutation-lock primitive:** complete; exclusive acquisition and ownership-checked release, with stale/invalid locks failing closed and no auto-steal. Does not inspect or choose journal policy and is not wired into mutation paths.
-- **M4.2.3b — Journal-gated mutation wiring and update execution:** blocked only on the unresolved policy for missing, unreadable, invalid, and incomplete journals.
+- **M4.2.3b — Journal-gated mutation wiring and update execution:** ready under the owner-approved ambiguous-journal policy; implementation has not started.
 
-The ambiguous-journal policy remains explicitly unresolved. No mutation scope has
-been selected. It blocks only journal-dependent mutation wiring/execution in
-M4.2.3b. It does not block the standalone lock primitive in M4.2.3a. See
-`docs/implementation-log.md` for audit and completion evidence.
+For valid journals, use validated roots and destinations with the approved
+same-root overlap policy. An unresolved unreadable, invalid, incomplete, or
+authoritatively referenced missing journal blocks all mutations in its affected
+canonical installation root; a missing journal without such a reference is not
+by itself unresolved. Preserve evidence, do not automatically recover, and do
+not block unrelated roots. See `docs/ai-handoff/DECISIONS.md` for the full
+approved policy and `docs/implementation-log.md` for evidence.
 
 Existing foundation:
 
@@ -81,9 +84,11 @@ Remaining:
 
 For valid journals, use canonical `targetRoot` and validated destinations to
 identify overlapping operations, including case-insensitive and parent/child
-overlaps. If a missing, unreadable, or invalid journal cannot safely identify
-affected paths, blocking scope remains unresolved and must fail closed pending
-design. Dedicated recovery is outside M4.2.
+overlaps. An unresolved unreadable, invalid, incomplete, or authoritatively
+referenced missing journal blocks all mutations in its affected canonical
+installation root. A missing journal without an authoritative reference does
+not alone indicate an unresolved transaction. Preserve evidence and do not
+automatically recover; dedicated recovery is outside M4.2.
 
 No automatic three-way merge.
 
