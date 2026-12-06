@@ -4,7 +4,8 @@ Snapshot date: 2026-12-06
 
 ## Current session update
 
-- PR #1 is open from branch `m4.2.3a-mutation-lock`; its implementation commit `3d9c09f` passed GitHub CI on Linux, macOS, and Windows with Node 22, 24, and 26.
+- PR #1 was merged at `6bfa85f`; its implementation commit `3d9c09f` passed GitHub CI on Linux, macOS, and Windows with Node 22, 24, and 26.
+- Follow-up documentation PR #2 is open from `m4.2.3a-mutation-lock`; its CI matrix also passed on Linux, macOS, and Windows with Node 22, 24, and 26.
 - The owner approved the ambiguous-journal policy in `DECISIONS.md`.
 - M4.2.3b is the next ready milestone. Its implementation has not started in this session.
 

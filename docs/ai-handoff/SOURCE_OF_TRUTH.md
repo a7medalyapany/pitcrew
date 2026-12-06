@@ -62,5 +62,6 @@ Do not represent that as independently verified unless you inspect the correspon
 
 ## Current session update — 2026-12-06
 
-- PR #1 is open from `m4.2.3a-mutation-lock`; its Linux, macOS, and Windows CI matrix passed on Node 22, 24, and 26.
+- PR #1 was merged at `6bfa85f`; its Linux, macOS, and Windows CI matrix passed on Node 22, 24, and 26.
+- Follow-up documentation PR #2 is open from `m4.2.3a-mutation-lock`; its Linux, macOS, and Windows CI matrix passed on Node 22, 24, and 26.
 - The owner approved the ambiguous-journal policy recorded in `DECISIONS.md`. M4.2.3b is ready; no implementation has started.
