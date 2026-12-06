@@ -372,7 +372,7 @@ There is no M1.6 in the original specification. M1.4 is the renderer and M1.5 is
 
 The following remain intentionally unimplemented or limited:
 
-- **Lifecycle operations:** update and uninstall behavior are not implemented. The current `init` flow detects an existing installation and refuses to treat it as a fresh install.
+- **Lifecycle operations:** update inspection, classification, and planning are implemented, but update execution and the interactive `update` command are not yet implemented. Safe uninstall is also not implemented. The current `init` flow detects an existing installation and refuses to treat it as a fresh install.
 - **Interactive CLI experience:** interactive prompts and non-interactive required-field validation remain M5.2 work.
 - **Universal skill and agent content:** adapters can map and validate supported canonical skill/agent assets, but no universal skill or subagent content is currently bundled.
 - **Claude Code deferred capabilities:** custom commands, hooks, permissions, `.claude/settings.json`, MCP configuration, and global Claude configuration are not installed or modified.
@@ -739,11 +739,67 @@ M4.1 adds a read-only inspection command for existing Pitcrew installations. It 
 ### Scope boundaries
 
 - M4.1 is strictly read-only.
-- It does not implement transaction recovery, three-way updates, `update`, or `uninstall`.
+- It does not implement update execution, the interactive `update` command, or `uninstall`.
 - It does not infer missing manifest ownership or scan arbitrary project content to guess Pitcrew-managed files.
 - Adapter capability reporting reflects registry declarations, not proof that an external agent tool is installed or operational.
-- M4.2 (three-way text update engine), M4.3 (`update`), M4.4 safe `uninstall`, and M4.5 lifecycle end-to-end tests remain in their original dependency order.
+- M4.2 safe update-engine execution, M4.3 interactive `update`, M4.4 safe `uninstall`, and M4.5 lifecycle end-to-end tests follow in that order.
 - `fixtures/landing-main/` was not modified and remains a local reference fixture.
+
+---
+
+## 2026-12-05 — M4 lifecycle scope correction and update foundation
+
+**Product decision: automatic three-way merging is out of scope for the initial release.**
+
+The December 4 decision supersedes the earlier M4.2 proposal for a three-way text merge engine. Pitcrew will not implement automatic three-way merging, merge markers, or automatic conflict resolution in the initial release. Update conflicts will be handled through explicit user choices, with local modifications preserved by default and intentional replacement available through the agreed `--force` path.
+
+### M4.2 — Safe update engine
+
+**Status: In progress; inspection/classification/planning foundation implemented.**
+
+Foundation files currently present:
+
+- `src/installation/update/types.ts`
+- `src/installation/update/classify-update.ts`
+- `src/installation/update/inspect-update.ts`
+- `src/installation/update/plan-update.ts`
+- `src/installation/update/index.ts`
+- Related manifest/baseline storage changes and update/manifest tests.
+
+The foundation inspects installation state and manifest-recorded destinations, classifies upstream/local changes, and produces a write-free update plan. It protects shared entrypoints and user configuration and distinguishes missing, invalid, and unsafe baseline states.
+
+Remaining before M4.2 completion:
+
+- Implement safe execution of approved plans.
+- Revalidate destination and expected baseline state immediately before mutation.
+- Apply approved destination writes and baseline synchronization through the established transaction/backup/rollback architecture.
+- Fail closed for unsafe, unreadable, invalid, or ambiguous state.
+- Add focused tests for execution, revalidation, rollback/recovery, and baseline synchronization.
+
+There is no executable update command or update transaction executor yet. A both-changed file is classified for review; it is not automatically merged.
+
+### M4.3 — Interactive update workflow
+
+**Status: Pending.**
+
+- Add the user-facing `pitcrew update` command and a clear preview of planned actions.
+- Ask for an explicit decision when an update would replace locally modified content.
+- Preserve local modifications by default when no replacement decision is made.
+- Support the agreed `--force` option as an explicit non-interactive replacement path. Its argument validation and confirmation behavior must be implemented and tested without weakening path-specific safety.
+- Report updated, preserved, skipped, and unresolved files clearly.
+- Keep command orchestration separate from inspection/planning and filesystem execution.
+
+M4.3 must not add automatic three-way merging. Conflicts are resolved through explicit user choices, not synthesized merged file contents.
+
+### Scope and safety boundaries
+
+- Inspection and planning remain pure and write-free.
+- Only the transaction/execution layer may mutate approved destinations and baselines.
+- Local changes are preserved by default; replacement requires explicit user decision or the agreed `--force` path.
+- Revalidate exact paths, ownership, file identity/state, and expected baseline state immediately before writes.
+- Preserve backups, atomic operations, rollback, and safe recovery behavior.
+- Never execute template-provided scripts, read secret values, or broaden permissions as part of update.
+- The existing parent-directory TOCTOU limitation remains applicable; do not claim race-free filesystem traversal.
 
 ---
 
@@ -751,6 +807,10 @@ M4.1 adds a read-only inspection command for existing Pitcrew installations. It 
 
 M0, M1, M2.1–M2.7, M3.1–M3.5, and the M4.0 lifecycle-foundation refactor are complete. The four runtime adapters are registered and integrated into the initial install workflow, with different capability levels and explicit limitations.
 
-The next implementation milestone is M4.1 (`check`), following the original **Agent Workflow Kit — Build-Ready Technical Specification v0.1.0** and the approved M4 lifecycle dependency order. M4.1 must remain read-only: checking an installation must never modify the target project. M4.2 (three-way text update engine), M4.3 (`update`), M4.4 safe `uninstall`, and M4.5 lifecycle end-to-end tests follow in order. Do not expand or redefine their scope from this log alone; the original specification remains authoritative.
+M4.1 (`check`) is complete and strictly read-only. The next implementation milestone is M4.2, the safe update engine. Its inspection, classification, and planning foundation is already implemented; remaining work includes safe execution, revalidation, transactional writes, rollback/recovery behavior, and baseline synchronization.
+
+M4.3 is the interactive `update` workflow. The approved initial-release behavior is to preserve local modifications by default, require explicit user choice before replacing conflicting local content, and provide the agreed `--force` path for intentional replacement. Automatic three-way merging is explicitly out of scope for the initial release. M4.4 safe `uninstall` and M4.5 lifecycle end-to-end tests follow.
+
+The December 4 product decision supersedes the earlier proposal for a three-way merge engine. Do not reintroduce that engine through implementation or documentation unless product scope is explicitly reconsidered. The original **Agent Workflow Kit — Build-Ready Technical Specification v0.1.0** remains authoritative for requirements not changed by this later decision.
 
 The `landing-main` fixture remains a local reference project only and must not be modified as part of implementation or documentation work.

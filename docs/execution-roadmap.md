@@ -216,19 +216,24 @@ M4.0 is a targeted foundation refactor, not a lifecycle-command implementation o
 - Manifest, baseline, and snapshot file reads use the safe reader. Snapshot directory discovery remains bounded and is not a race-free filesystem walk.
 - Node.js does not provide fully portable, race-free `openat`-style traversal of every parent component. Concurrent hostile parent-directory replacement remains a documented TOCTOU limitation.
 - No deterministic injected-I/O test currently forces a mutation during an active read to assert `FILE_CHANGED`; the earlier timing-dependent test was removed because it did not reliably mutate after open.
-- M4.0 does not implement `check`, the three-way update engine, `update`, or `uninstall`. Those remain M4.1–M4.5 in the original specification's dependency order.
+- M4.0 does not implement `check`, update execution, the interactive `update` command, or `uninstall`. Those are handled by M4.1–M4.5 in the lifecycle sequence below.
+- The initial release intentionally excludes automatic three-way merging. Update conflicts are handled through explicit user choices, with local modifications preserved by default and replacement available through the agreed `--force` path.
 
 ## Next lifecycle sequence
 
-| Milestone | Scope                                   | Status  |
-| --------- | --------------------------------------- | ------- |
-| M4.1      | Read-only `check` command               | Done    |
-| M4.2      | Three-way text update engine            | Pending |
-| M4.3      | `update` command and conflict reporting | Pending |
-| M4.4      | Safe `uninstall`                        | Pending |
-| M4.5      | Lifecycle end-to-end tests              | Pending |
+| Milestone | Scope                         | Status      |
+| --------- | ----------------------------- | ----------- |
+| M4.1      | Read-only `check` command     | Done        |
+| M4.2      | Safe update engine             | In progress |
+| M4.3      | Interactive `update` workflow | Pending     |
+| M4.4      | Safe `uninstall`               | Pending     |
+| M4.5      | Lifecycle end-to-end tests     | Pending     |
 
-M4.1 is complete. Its `check` command must remain read-only and must never modify the target project. M4.2 must preserve user edits through a three-way comparison. M4.3 and M4.4 must retain the established ownership, exact-path safety, and recovery invariants. The original build specification remains authoritative for detailed requirements.
+M4.1 is complete and strictly read-only. M4.2 is the safe update engine: inspection, classification, planning, and execution of approved file and baseline operations. The inspection/classification/planning foundation exists; the execution layer is not yet implemented.
+
+M4.3 adds the user-facing interactive update workflow. Local modifications are preserved by default. When an update would replace locally modified content, the user must make an explicit choice; the agreed non-interactive replacement escape hatch is `--force`. Pitcrew's initial release does not include automatic three-way merging. Do not add a merge engine, merge markers, or automatic conflict resolution to this release.
+
+M4.2 and M4.3 must retain the established ownership, exact-path safety, revalidation, transaction, backup, and recovery invariants. M4.4 safe uninstall and M4.5 lifecycle end-to-end tests follow. The original build specification remains authoritative for requirements that do not conflict with the later approved December 4 product decision.
 
 ## Non-negotiable implementation boundaries
 
