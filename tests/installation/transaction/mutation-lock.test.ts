@@ -86,7 +86,7 @@ describe("mutation lock", () => {
     const root = await makeRoot();
     const lock = await acquireMutationLock(root);
     const lockPath = join(root, ".agent-workflow", "mutation.lock");
-    expect(await readFile(lockPath, "utf8")).toContain(root);
+    expect(JSON.parse(await readFile(lockPath, "utf8"))).toMatchObject({ targetRoot: root });
 
     try {
       throw new Error("pre-mutation validation failed");
