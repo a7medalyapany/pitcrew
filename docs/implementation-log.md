@@ -9,7 +9,7 @@
 - Build tool: tsup.
 - Local development environment: Fedora Linux.
 
-The original **Agent Workflow Kit — Build-Ready Technical Specification v0.1.0** remains authoritative for product scope, architecture, safety requirements, and milestone definitions. This log records implementation progress using its original milestone IDs.
+The original **Agent Workflow Kit — Build-Ready Technical Specification v0.1.0** is a historical baseline. Later approved decisions and the current roadmap/log govern product scope; this log records implementation progress using the original milestone IDs while preserving historical context.
 
 ---
 
@@ -755,7 +755,24 @@ The December 4 decision supersedes the earlier M4.2 proposal for a three-way tex
 
 ### M4.2 — Safe update engine
 
-**Status: In progress; inspection/classification/planning foundation implemented.**
+**Status: In progress; mutation coordination/execution alone is blocked by unresolved ambiguous-journal behavior.**
+
+#### Read-only audit — 2026-12-06
+
+- Observed: `inspectUpdate()` iterates only manifest-recorded files, so incoming-only template assets are omitted. `planUpdate()` remains read-only and produces an `UpdatePlan`; no update executor exists.
+- Observed: `applyInstallPlan()` provides exact operation approvals, revalidation, backups, journal writes, rollback, and recovery evidence for `InstallPlan` only. It has no shared mutation lock or unresolved-journal gate. Manifest/baseline preparation is install-specific; no update metadata transaction builder exists.
+- Observed: `inspectTransactions()` validates journals and detects statuses, but only returns transaction IDs/statuses and issue paths; it does not expose the validated root/destination scope required by the approved overlap policy.
+- Reviewer finding: the initial journal write in `applyInstallPlan()` occurs before its rollback `try` block; assess and cover journal-creation failure when transaction work is implemented.
+- Reviewer consensus: exact mutation behavior for missing, unreadable, invalid, and incomplete journals is unresolved. Do not choose a global or narrower mutation-blocking scope without that decision. This blocks mutation coordination/execution only; independent read-only planning work can proceed.
+- Existing tests cover update classification/planning and install transaction filesystem behavior. There are no update executor, incoming-asset, atomic metadata synchronization, update rollback, or mutation coordination tests.
+- No tests were run for this read-only audit. Independent architect, security, and test audits were completed against source and tests.
+
+#### M4.2 decomposition
+
+- **M4.2.1 — Update contracts and incoming-only planning:** deterministic plan identity, representation of incoming-only assets, and protection of shared entrypoints, user configuration, user-owned assets, and unmanaged destination conflicts. Read-only.
+- **M4.2.2 — Valid-journal scope inspection:** expose validated target root and destinations for valid journals and classify destination overlaps without mutation. Depends on M4.2.1. Does not choose behavior for ambiguous journals.
+- **M4.2.3a — Shared mutation-lock primitive:** exclusive lock acquisition and ownership-checked release; stale/invalid locks fail closed with no auto-steal. Independent of journal classification and not wired into mutators.
+- **M4.2.3b — Journal-gated mutation wiring and update execution:** depends on M4.2.1, M4.2.2, M4.2.3a, and resolution of missing/unreadable/invalid/incomplete journal mutation behavior. This is the only journal-policy-blocked sub-milestone.
 
 Foundation files currently present:
 
@@ -775,8 +792,71 @@ Remaining before M4.2 completion:
 - Apply approved destination writes and baseline synchronization through the established transaction/backup/rollback architecture.
 - Fail closed for unsafe, unreadable, invalid, or ambiguous state.
 - Add focused tests for execution, revalidation, rollback/recovery, and baseline synchronization.
+- Include incoming assets absent from the current manifest: propose absent destinations as new managed operations requiring preview and explicit approval; report existing unmanaged destinations as conflicts and preserve them.
+- Update manifest and baseline records only as part of successful transactional execution.
+- Detect/report unresolved transactions, preserve journals/recovery evidence, and block conflicting mutations within the affected installation. Do not automatically resume, complete, or roll back; dedicated recovery is outside M4.2.
+- Scope valid-journal conflicts by canonical target root and validated destinations, including case-insensitive and parent/child overlaps. Missing, unreadable, or invalid journals may not support safe operation-level scoping; exact blocking behavior for this ambiguous state remains unresolved and must fail closed pending design.
 
-There is no executable update command or update transaction executor yet. A both-changed file is classified for review; it is not automatically merged.
+There is no executable update command or update transaction executor yet. A both-changed file is classified for review; it is not automatically merged. M4.2.1, M4.2.2, and M4.2.3a are complete. M4.2.3b (journal-gated mutation wiring/execution) is the only journal-policy-blocked portion.
+
+### M4.2.1 completion — update contracts and incoming-only planning
+
+**Status: Complete.** This read-only milestone adds deterministic update plan and operation identities; explicitly represents incoming-only assets and their source provenance; proposes absent managed assets as add operations marked for exact approval; classifies existing unmanaged destinations as conflicts; protects shared entrypoints and user-controlled configuration; and validates update preconditions before constructing planned operations. `UpdatePlan` remains separate from `InstallPlan`. No update execution or journal policy was added.
+
+Changed implementation and test files:
+
+- `src/installation/update/types.ts`
+- `src/installation/update/classify-update.ts`
+- `src/installation/update/inspect-update.ts`
+- `src/installation/update/plan-update.ts`
+- `src/installation/update/index.ts`
+- `tests/installation/update/classify-update.test.ts`
+- `tests/installation/update/inspect-update.test.ts`
+- `tests/installation/update/plan-update.test.ts`
+
+Observed verification on 2026-12-06:
+
+- `pnpm exec vitest run tests/installation/update --maxWorkers=1` — 3 files, 60 tests passed.
+- `pnpm exec vitest run --maxWorkers=1` — 43 files, 380 tests passed. One sandboxed attempt failed to spawn child Node processes with `EPERM`; rerunning under the already-approved command permission passed.
+- `pnpm typecheck` — passed.
+- `pnpm build` — passed.
+- `git diff --check` — passed.
+- `git diff --exit-code -- fixtures/landing-main/` — passed; the reference fixture is unchanged.
+- Autonomous skill validation had passed earlier in this work session; the skill’s blocker-scoping rule is present.
+
+Independent architect, security, and test reviews found no blocking issue. Reviewers confirmed that the incoming destination inspection remains read-only, bounds directory scans and incoming payload/path complexity, preserves unmanaged destinations, and documents the path-based TOCTOU limitation. Non-blocking limitations: no direct test currently exercises directory scan limit/cache invalidation; manifest-listed installed content does not yet have an aggregate byte-read budget; and plan construction trusts classifier decisions produced by the inspection path. The future mutation executor must bind exact approvals to the plan identity and revalidate state. Cross-platform CI was not run locally.
+
+Current worktree contains existing user changes and untracked user material; all were preserved. No staging, commit, push, or branch change was performed. `.pitcrew-patch-backups/` was not inspected or modified. M4.2.2 is complete. M4.2.3a is recorded below as complete; M4.2.3b journal-dependent mutation behavior remains blocked only by the unresolved policy for missing, unreadable, invalid, and incomplete journals; no option or default was selected.
+
+### M4.2.2 completion — valid-journal scope inspection
+
+**Status: Complete.** Transaction inspection now returns a separate frozen `validatedScopes` collection only for journals that pass full schema, identity, root, and path validation. Each scope contains the canonical root, status, and exact validated destinations. The pure `classifyTransactionDestinationOverlap()` function reports same-root overlap, disjointness, different-root, or invalid/bounded input, including case-insensitive exact and parent/child matches. It does not select mutation policy. `checkInstallation()` continues to project only transaction ID/status and issue data, so CLI output does not expose scopes.
+
+Changed files: `src/inspection/transaction-inspection.ts` and `tests/inspection/transaction-inspection.test.ts`.
+
+Observed verification on 2026-12-06:
+
+- Focused transaction inspection, installation check, and CLI tests — 3 files / 35 tests passed.
+- Full suite — 43 files / 383 tests passed.
+- `pnpm typecheck`, `pnpm build`, `git diff --check`, and fixture diff check passed.
+- Independent architect, security, and test reviews found no blocking findings. The classifier requires callers to provide canonical absolute roots; its pure API cannot detect a symlink alias. Path-based TOCTOU limits remain. Ambiguous/malformed/missing/unreadable/incomplete journals produce no validated scope and no policy was selected.
+
+### M4.2.3a completion — standalone mutation lock
+
+**Status: Complete.** Added a transaction-layer lock primitive using exclusive creation under `.agent-workflow/mutation.lock`, canonical-root binding, a bounded ownership record, ownership-checked serialized release, and cleanup of newly created empty metadata after a pre-mutation abort. Every existing lock is treated as held; stale or malformed locks are never auto-stolen. Existing group/other-writable metadata directories fail closed on POSIX and are not chmodded. The primitive is deliberately not wired into install/update/uninstall pending journal-dependent coordination in M4.2.3b.
+
+Changed files: `src/installation/transaction/mutation-lock.ts`, `src/installation/transaction/index.ts`, and `tests/installation/transaction/mutation-lock.test.ts`.
+
+Observed verification on 2026-12-06:
+
+- Focused lock tests: 1 file / 9 tests passed.
+- Full suite: 44 files / 392 tests passed, including CLI integration and filesystem transaction tests. No separate E2E script exists in `package.json`.
+- `pnpm typecheck` and `pnpm build` passed.
+- `git diff --check` and fixture diff check passed.
+- Independent architect, security, and test reviews found no blocking findings on the final code.
+- Known limits: portable path APIs cannot eliminate the final check-to-unlink TOCTOU window; POSIX permission checks cover mode bits, not ACL grants; injected write/sync failure and cross-platform CI were not run; transaction-level behavior after lock release failure remains for M4.2.3b and must never roll back an already committed transaction.
+
+There is no next ready implementation milestone until the ambiguous-journal mutation policy is resolved. No proposed policy was selected. M4.2.3b remains blocked; later update CLI and uninstall work remain downstream.
 
 ### M4.3 — Interactive update workflow
 
@@ -798,6 +878,7 @@ M4.3 must not add automatic three-way merging. Conflicts are resolved through ex
 - Local changes are preserved by default; replacement requires explicit user decision or the agreed `--force` path.
 - Revalidate exact paths, ownership, file identity/state, and expected baseline state immediately before writes.
 - Preserve backups, atomic operations, rollback, and safe recovery behavior.
+- `--force` must not bypass ownership, containment, symlink checks, explicit approvals, backups, transaction safety, or protection of unrelated unmanaged files.
 - Never execute template-provided scripts, read secret values, or broaden permissions as part of update.
 - The existing parent-directory TOCTOU limitation remains applicable; do not claim race-free filesystem traversal.
 
@@ -811,6 +892,6 @@ M4.1 (`check`) is complete and strictly read-only. The next implementation miles
 
 M4.3 is the interactive `update` workflow. The approved initial-release behavior is to preserve local modifications by default, require explicit user choice before replacing conflicting local content, and provide the agreed `--force` path for intentional replacement. Automatic three-way merging is explicitly out of scope for the initial release. M4.4 safe `uninstall` and M4.5 lifecycle end-to-end tests follow.
 
-The December 4 product decision supersedes the earlier proposal for a three-way merge engine. Do not reintroduce that engine through implementation or documentation unless product scope is explicitly reconsidered. The original **Agent Workflow Kit — Build-Ready Technical Specification v0.1.0** remains authoritative for requirements not changed by this later decision.
+The December 4 product decision supersedes the historical build specification's three-way merge requirements. The December 6 approved decisions add new-asset updates and scoped interrupted-transaction blocking as recorded in the current roadmap and `docs/ai-handoff/DECISIONS.md`. The original specification remains historical context; later approved decisions and current roadmap/log govern scope.
 
 The `landing-main` fixture remains a local reference project only and must not be modified as part of implementation or documentation work.

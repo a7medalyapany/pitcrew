@@ -8,7 +8,7 @@ import type {
 
 const SHA256_PATTERN = /^[a-f0-9]{64}$/i;
 const UNINSPECTABLE_STATES = new Set<UpdateFileState>([
-  "unreadable", "unsupported", "unsafe-path", "wrong-type",
+  "unreadable", "unsupported", "unsafe-path", "case-collision", "wrong-type",
 ]);
 
 function isValidHash(value: string | undefined): value is string {
@@ -43,8 +43,65 @@ export function classifyUpdateFile(input: UpdateFileInput): UpdateFileDecision {
     return uninspectable(input, "Incoming file metadata is inconsistent or its content hash is invalid.");
   }
 
+  if (
+    input.incomingOnly && input.ownership === "unmanaged" && input.incomingOwnership === "managed" &&
+    (input.localState === "case-collision" || input.localState === "ancestor-conflict" || input.localState === "wrong-type")
+  ) {
+    return decision(
+      input,
+      "destination-conflict",
+      "keep-local",
+      ["keep-local", "skip", "review"],
+      "The destination is occupied by an existing path, an incompatible parent, or a case-insensitive path collision and is preserved as user-owned content.",
+    );
+  }
+
   if (UNINSPECTABLE_STATES.has(input.localState)) {
     return uninspectable(input, "The installed path could not be inspected safely. No automatic changes are allowed.");
+  }
+
+  if (input.incomingOnly) {
+    if (input.ownership !== "unmanaged") {
+      return uninspectable(input, "An incoming-only asset must not claim existing installation ownership.");
+    }
+    if (input.incomingOwnership !== "managed") {
+      return decision(
+        input,
+        "ownership-protected",
+        "keep-local",
+        ["keep-local", "skip", "review"],
+        "Incoming shared, user-configured, or user-owned assets are not automatically installed or restored.",
+      );
+    }
+    if (input.localState !== "missing") {
+      return decision(
+        input,
+        "destination-conflict",
+        "keep-local",
+        ["keep-local", "skip", "review"],
+        "The destination already exists without Pitcrew ownership and is preserved as user-owned content.",
+      );
+    }
+    return decision(
+      input,
+      "incoming-only",
+      "add",
+      ["add", "skip"],
+      "This managed asset is new and its destination is absent. Adding it requires exact destination approval at execution.",
+    );
+  }
+
+  // Preserve user-controlled files even when their local path is missing.
+  // In particular, missing shared entrypoints and user configuration are
+  // never automatically restored by an update.
+  if (input.ownership !== "managed" || (input.incomingPresent && input.incomingOwnership !== undefined && input.incomingOwnership !== "managed")) {
+    return decision(
+      input,
+      "ownership-protected",
+      "keep-local",
+      ["keep-local", "skip", "review"],
+      "This file is user-controlled and cannot be automatically replaced, restored, or baseline-synchronized.",
+    );
   }
 
   if (input.localState === "missing") {
@@ -62,18 +119,6 @@ export function classifyUpdateFile(input: UpdateFileInput): UpdateFileDecision {
   if (!input.incomingPresent) {
     return decision(input, "upstream-removed", "keep-local", ["keep-local", "skip", "review"],
       "The file no longer exists upstream. The local file is preserved.");
-  }
-
-  // Shared entrypoints and user configuration are user-controlled.
-  // Never apply managed-file three-way update or baseline-sync semantics.
-  if (input.ownership !== "managed") {
-    return decision(
-      input,
-      "ownership-protected",
-      "keep-local",
-      ["keep-local", "skip", "review"],
-      "This file is user-controlled and cannot be automatically replaced or baseline-synchronized.",
-    );
   }
 
   const currentHash = input.currentHash.toLowerCase();
@@ -145,13 +190,15 @@ export function classifyUpdateFile(input: UpdateFileInput): UpdateFileDecision {
 export function classifyUpdate(inputs: readonly UpdateFileInput[]): UpdateClassificationResult {
   const seen = new Set<string>();
   const decisions = inputs.map((input) => {
-    const key = input.destination.toLowerCase();
+    const key = input.destination.toLocaleLowerCase("en-US");
     if (seen.has(key)) throw new Error(`Duplicate or case-colliding update destination: ${input.destination}`);
     seen.add(key);
     return classifyUpdateFile(input);
   });
 
   const summary: Record<UpdateClassification, number> = {
+    "incoming-only": 0,
+    "destination-conflict": 0,
     "upstream-only": 0,
     "local-only": 0,
     "both-changed": 0,

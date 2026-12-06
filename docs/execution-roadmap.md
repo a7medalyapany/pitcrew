@@ -2,7 +2,7 @@
 
 This roadmap tracks the Pitcrew CLI itself. It is separate from the `execution-roadmap.md` template installed into projects initialized by Pitcrew.
 
-The original **Agent Workflow Kit — Build-Ready Technical Specification v0.1.0** is authoritative for product scope, milestone IDs, architecture, and safety requirements. This roadmap records implementation status using the original milestone IDs only.
+The original **Agent Workflow Kit — Build-Ready Technical Specification v0.1.0** is a historical baseline. Reconcile it against later approved decisions, newer ADRs, and this roadmap. Later approved decisions take precedence; source and tests establish implementation facts, not intended requirements.
 
 ## Current position
 
@@ -229,11 +229,42 @@ M4.0 is a targeted foundation refactor, not a lifecycle-command implementation o
 | M4.4      | Safe `uninstall`               | Pending     |
 | M4.5      | Lifecycle end-to-end tests     | Pending     |
 
-M4.1 is complete and strictly read-only. M4.2 is the safe update engine: inspection, classification, planning, and execution of approved file and baseline operations. The inspection/classification/planning foundation exists; the execution layer is not yet implemented.
+M4.1 is complete and strictly read-only. M4.2 is decomposed into dependency-ordered outcomes so the ambiguous-journal policy blocks only mutation behavior that depends on it.
+
+| Sub-milestone | Objective | Dependencies | Status |
+| --- | --- | --- | --- |
+| M4.2.1 | Update contracts, deterministic plan identity, incoming-only asset representation, and protected-file classification | M4.2 inspection/classification/planning foundation | Complete |
+| M4.2.2 | Expose validated scope for valid journals and implement pure destination-overlap classification | M4.2.1 | Complete |
+| M4.2.3a | Safe shared mutation-lock primitive: exclusive acquisition, ownership-checked release, and fail-closed stale/invalid lock handling; no auto-steal | Existing transaction boundary and approved lock invariants | Complete |
+| M4.2.3b | Wire mutation coordination to install/update/uninstall, apply valid-journal overlap gating, and execute update transactions with metadata synchronization | M4.2.1, M4.2.2, M4.2.3a, and resolution of ambiguous-journal mutation behavior | Blocked only on ambiguous-journal policy |
+
+### M4.2.3a — Shared mutation-lock primitive
+
+- **Objective:** implement the reusable, transaction-layer-only lock primitive required to serialize install, update, and future uninstall mutations.
+- **Scope:** exclusive lock creation under `.agent-workflow/`; an ownership token and canonical target-root binding; ownership-checked release; no stale-lock auto-steal; stale, malformed, symlinked, or replaced lock state fails closed.
+- **Dependencies:** existing transaction/root-validation infrastructure and approved lock invariants. It does not depend on an ambiguous-journal decision because it does not inspect or interpret transaction journals.
+- **Expected files:** `src/installation/transaction/mutation-lock.ts`, transaction exports, and focused `tests/installation/transaction/mutation-lock.test.ts`; add exact paths if implementation differs.
+- **Invariants:** only transaction-layer code mutates the lock path; acquire is atomic/exclusive; release removes only the lock owned by the returned handle; lock release failure is reported separately and can never authorize transaction rollback; no lock recovery or auto-steal.
+- **Acceptance/tests:** concurrent acquisition admits one owner; existing stale/invalid/symlink locks block; tampered/replaced ownership cannot be released; release is bounded and serialized, and is idempotent after successful ownership-checked removal; fresh metadata directories are cleaned safely after failed pre-mutation use.
+- **Security/failure modes:** path containment, symlink/special-file checks, root/directory identity checks, bounded lock record reads, partial acquisition, permissions, process interruption, concurrent mutation, POSIX group/other-writable metadata rejection, and documented path-based TOCTOU limits.
+- **Completion evidence:** focused lock tests, related/full suite as appropriate, typecheck, build, diff check, independent architecture/security/test review, and documented platform limitations.
+- **Status:** complete. The lock primitive is not yet wired into mutation paths; journal-dependent wiring remains in M4.2.3b.
+
+M4.2.1 and M4.2.2 are read-only planning/inspection work and can proceed without resolving ambiguous-journal mutation behavior. M4.2.3 must not mutate until that policy is explicitly resolved. The ambiguous-journal policy remains unresolved; this decomposition does not select a blocking scope or imply a default.
 
 M4.3 adds the user-facing interactive update workflow. Local modifications are preserved by default. When an update would replace locally modified content, the user must make an explicit choice; the agreed non-interactive replacement escape hatch is `--force`. Pitcrew's initial release does not include automatic three-way merging. Do not add a merge engine, merge markers, or automatic conflict resolution to this release.
 
-M4.2 and M4.3 must retain the established ownership, exact-path safety, revalidation, transaction, backup, and recovery invariants. M4.4 safe uninstall and M4.5 lifecycle end-to-end tests follow. The original build specification remains authoritative for requirements that do not conflict with the later approved December 4 product decision.
+M4.2 acceptance criteria:
+
+- Do not implement automatic three-way merging, merge markers, synthesized merge content, or automatic semantic conflict resolution. Preserve local modifications by default; conflicts require explicit decisions.
+- Propose new incoming assets whose destinations are absent as managed operations. Show each in the preview and require explicit approval. Existing unmanaged destinations are conflicts and remain untouched.
+- Apply the established path, ownership, containment, symlink, approval, backup, and transaction protections to new and existing assets.
+- Synchronize manifest and baseline records only after successful transactional execution; failed or rolled-back updates must not claim success in metadata.
+- Detect and report unresolved transactions, preserve journals and recovery evidence, and block conflicting mutations within the same affected Pitcrew installation. Do not automatically resume, complete, or roll back. A dedicated recovery operation is outside M4.2 and requires separate design and approval.
+- For valid journals, scope conflicts using the canonical `targetRoot` and validated operation destinations, including case-insensitive and parent/child path overlap. Missing, unreadable, or invalid journal records may not safely identify affected paths; exact blocking behavior for these ambiguous states remains unresolved and must fail closed pending a reviewed design.
+- Revalidate paths, ownership, destination state, and baseline state immediately before mutation, and reuse the established transaction layer.
+
+M4.2.1, M4.2.2, and M4.2.3a are complete. M4.2.3b, which wires mutation paths to journal scope and executes updates, is the only blocked functionality: behavior for missing, unreadable, invalid, and incomplete transaction journals remains unresolved. The standalone lock primitive is not wired into install/update/uninstall. M4.3 depends on the safe update engine; M4.4 requires safe mutation coordination; M4.5 follows those lifecycle operations.
 
 ## Non-negotiable implementation boundaries
 

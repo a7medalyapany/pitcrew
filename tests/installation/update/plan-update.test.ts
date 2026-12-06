@@ -4,6 +4,8 @@ import { planUpdate } from "../../../src/installation/update/index.js";
 import type { UpdateInspection } from "../../../src/installation/update/types.js";
 
 const hash = "a".repeat(64);
+const incomingContent = "# New instructions\\n";
+const incomingHash = createHash("sha256").update(incomingContent, "utf8").digest("hex");
 
 function inspection(): UpdateInspection {
   return {
@@ -12,6 +14,8 @@ function inspection(): UpdateInspection {
     currentTemplateVersion: "1.0.0",
     incomingTemplateVersion: "1.1.0",
     summary: {
+      "incoming-only": 0,
+      "destination-conflict": 0,
       "upstream-only": 1,
       "local-only": 0,
       "both-changed": 0,
@@ -28,10 +32,13 @@ function inspection(): UpdateInspection {
         destination: "AGENTS.md",
         baselineHash: hash,
         currentHash: hash,
-        incomingHash: "b".repeat(64),
+        incomingHash,
         localState: "present",
         baselineState: "verified",
         incomingPresent: true,
+        incomingOnly: false,
+        incomingOwnership: "managed",
+        incomingSourcePath: "core/AGENTS.md",
         decision: {
           destination: "AGENTS.md",
           classification: "upstream-only",
@@ -39,7 +46,7 @@ function inspection(): UpdateInspection {
           allowedActions: ["update", "skip"],
           reason: "Only upstream changed.",
         },
-        incomingContent: "# New instructions\\n",
+        incomingContent,
         ownership: "managed",
       },
     ],
@@ -49,15 +56,20 @@ function inspection(): UpdateInspection {
 describe("planUpdate", () => {
   it("creates a write-free plan with upstream content and an existing hash precondition", () => {
     const plan = planUpdate(inspection());
-    expect(plan.operations).toEqual([
-      {
-        destination: "AGENTS.md",
-        action: "update",
-        content: "# New instructions\\n",
-        expectedExistingHash: hash,
-        ownership: "managed",
-      },
-    ]);
+    expect(plan.operations).toHaveLength(1);
+    expect(plan.operations[0]).toMatchObject({
+      destination: "AGENTS.md",
+      action: "update",
+      content: incomingContent,
+      sourcePath: "core/AGENTS.md",
+      contentHash: incomingHash,
+      expectedExistingHash: hash,
+      ownership: "managed",
+      approval: "required",
+    });
+    expect(plan.operations[0]?.id).toMatch(/^[a-f0-9]{64}$/);
+    expect(plan.operations[0]?.id).toBe(planUpdate(inspection()).operations[0]?.id);
+    expect(plan.planId).toMatch(/^[a-f0-9]{64}$/);
     expect(plan.fromVersion).toBe("1.0.0");
     expect(plan.toVersion).toBe("1.1.0");
     expect(plan.decisions[0]).toMatchObject({
@@ -70,6 +82,156 @@ describe("planUpdate", () => {
     const plan = planUpdate(inspection(), { choices: { "AGENTS.md": "skip" } });
     expect(plan.operations).toHaveLength(0);
     expect(plan.skipped).toEqual(["AGENTS.md"]);
+  });
+
+  it("plans an absent incoming managed asset as a separately identified add operation", () => {
+    const base = inspection();
+    const file = base.files[0]!;
+    const addInspection: UpdateInspection = {
+      ...base,
+      files: [{
+        ...file,
+        destination: "docs/new.md",
+        ownership: "unmanaged",
+        incomingOnly: true,
+        incomingOwnership: "managed",
+        localState: "missing",
+        currentHash: undefined,
+        baselineHash: undefined,
+        baselineState: "not-applicable",
+        decision: {
+          destination: "docs/new.md",
+          classification: "incoming-only",
+          defaultAction: "add",
+          allowedActions: ["add", "skip"],
+          reason: "New managed incoming file.",
+        },
+      }],
+    };
+
+    const plan = planUpdate(addInspection);
+
+    expect(plan.operations).toHaveLength(1);
+    expect(plan.operations[0]).toMatchObject({
+      destination: "docs/new.md",
+      action: "add",
+      content: incomingContent,
+      sourcePath: "core/AGENTS.md",
+      contentHash: incomingHash,
+      ownership: "managed",
+      approval: "required",
+    });
+    expect(plan.decisions[0]?.selectedAction).toBe("add");
+    expect(plan.conflicts).toEqual([]);
+  });
+
+  it("changes plan identity when an explicit choice changes", () => {
+    expect(planUpdate(inspection()).planId).not.toBe(
+      planUpdate(inspection(), { choices: { "AGENTS.md": "skip" } }).planId,
+    );
+  });
+
+  it("keeps plan identity stable across file ordering and binds it to inspected preconditions", () => {
+    const base = inspection();
+    const second = {
+      ...base.files[0]!,
+      destination: "docs/second.md",
+      decision: {
+        ...base.files[0]!.decision,
+        destination: "docs/second.md",
+      },
+    };
+    const ordered = { ...base, files: [base.files[0]!, second] };
+    const reversed = { ...base, files: [second, base.files[0]!] };
+    expect(planUpdate(ordered).planId).toBe(planUpdate(reversed).planId);
+
+    const changedPrecondition = {
+      ...base,
+      files: [{ ...base.files[0]!, currentHash: "c".repeat(64) }],
+    };
+    expect(planUpdate(base).planId).not.toBe(planUpdate(changedPrecondition).planId);
+
+    const changedSource = {
+      ...base,
+      files: [{ ...base.files[0]!, incomingSourcePath: "core/renamed.md" }],
+    };
+    expect(planUpdate(base).planId).not.toBe(planUpdate(changedSource).planId);
+    expect(planUpdate(base).operations[0]?.id).not.toBe(planUpdate(changedSource).operations[0]?.id);
+
+    const changedIncoming = {
+      ...base,
+      files: [{
+        ...base.files[0]!,
+        incomingContent: "# Different content\n",
+        incomingHash: createHash("sha256").update("# Different content\n", "utf8").digest("hex"),
+      }],
+    };
+    expect(planUpdate(base).planId).not.toBe(planUpdate(changedIncoming).planId);
+    expect(planUpdate(base).operations[0]?.id).not.toBe(planUpdate(changedIncoming).operations[0]?.id);
+
+    const changedRecommendation = {
+      ...base,
+      files: [{
+        ...base.files[0]!,
+        decision: {
+          ...base.files[0]!.decision,
+          reason: "A different recommendation explanation.",
+        },
+      }],
+    };
+    expect(planUpdate(base).planId).not.toBe(planUpdate(changedRecommendation).planId);
+  });
+
+  it("rejects choices for destinations outside the inspection", () => {
+    expect(() => planUpdate(inspection(), { choices: { "AGENTS.md ": "skip" } }))
+      .toThrow(/unknown update destination/);
+  });
+
+  it("rejects a forged add decision for a present or non-managed destination", () => {
+    const base = inspection();
+    const candidate = base.files[0]!;
+    const forged = (overrides: Partial<typeof candidate>) => ({
+      ...base,
+      files: [{
+        ...candidate,
+        incomingOnly: true,
+        ownership: "unmanaged" as const,
+        incomingOwnership: "managed" as const,
+        decision: {
+          destination: candidate.destination,
+          classification: "incoming-only" as const,
+          defaultAction: "add" as const,
+          allowedActions: ["add", "skip"] as const,
+          reason: "Forged input",
+        },
+        ...overrides,
+      }],
+    });
+
+    expect(() => planUpdate(forged({ localState: "present" }))).toThrow(/Add is not allowed/);
+    expect(() => planUpdate(forged({ incomingOwnership: "user-config" }))).toThrow(/Add is not allowed/);
+  });
+
+  it("rejects a forged update decision when the inspected destination is missing", () => {
+    const base = inspection();
+    const candidate = base.files[0]!;
+    const forged: UpdateInspection = {
+      ...base,
+      files: [{
+        ...candidate,
+        localState: "missing",
+        currentHash: undefined,
+        decision: {
+          destination: candidate.destination,
+          classification: "upstream-only",
+          defaultAction: "update",
+          allowedActions: ["update"],
+          reason: "Forged update recommendation",
+        },
+      }],
+    };
+
+    expect(() => planUpdate(forged)).toThrow(/Update preconditions are not satisfied/);
   });
 
   it("rejects choices that the classifier did not allow", () => {
@@ -123,6 +285,7 @@ describe("planUpdate", () => {
     expect(plan.baselineSyncs).toEqual([
       {
         destination: "AGENTS.md",
+        sourcePath: "core/AGENTS.md",
         baselinePath: ".agent-workflow/baselines/AGENTS.md",
         expectedBaseline: { state: "present", hash },
         nextBaselineHash: incomingHash,
@@ -143,6 +306,7 @@ describe("planUpdate", () => {
         baselineHash: undefined,
         currentHash: incomingHash,
         incomingHash,
+        incomingSourcePath: "core/new-guide.md",
         incomingContent: content,
         decision: {
           destination: "AGENTS.md",
@@ -165,6 +329,8 @@ describe("planUpdate", () => {
       files: [
         {
           ...input.files[0]!,
+          currentHash: "c".repeat(64),
+          incomingHash: "c".repeat(64),
           decision: {
             destination: "AGENTS.md",
             classification: "converged",

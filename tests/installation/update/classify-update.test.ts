@@ -11,6 +11,8 @@ function file(overrides: Partial<UpdateFileInput> = {}): UpdateFileInput {
   return {
     destination: "docs/guide.md",
     ownership: "managed",
+    incomingOwnership: "managed",
+    incomingOnly: false,
     baselineHash: hash("a"),
     currentHash: hash("a"),
     incomingHash: hash("b"),
@@ -49,6 +51,69 @@ describe("classifyUpdateFile", () => {
   );
 
   it.each(["shared-entrypoint", "user-config"] as const)(
+    "does not restore a missing %s file",
+    (ownership) => {
+      expect(classifyUpdateFile(file({
+        ownership,
+        localState: "missing",
+        currentHash: undefined,
+      }))).toMatchObject({
+        classification: "ownership-protected",
+        defaultAction: "keep-local",
+        allowedActions: ["keep-local", "skip", "review"],
+      });
+    },
+  );
+
+  it("protects an incoming user-owned asset even when its destination is absent", () => {
+    expect(classifyUpdateFile(file({
+      ownership: "unmanaged",
+      incomingOwnership: "user-owned",
+      incomingOnly: true,
+      localState: "missing",
+      currentHash: undefined,
+      baselineHash: undefined,
+      baselineState: "not-applicable",
+    }))).toMatchObject({
+      classification: "ownership-protected",
+      defaultAction: "keep-local",
+      allowedActions: ["keep-local", "skip", "review"],
+    });
+  });
+
+  it("offers an absent incoming managed asset as an add candidate", () => {
+    expect(classifyUpdateFile(file({
+      ownership: "unmanaged",
+      incomingOwnership: "managed",
+      incomingOnly: true,
+      localState: "missing",
+      currentHash: undefined,
+      baselineHash: undefined,
+      baselineState: "not-applicable",
+    }))).toMatchObject({
+      classification: "incoming-only",
+      defaultAction: "add",
+      allowedActions: ["add", "skip"],
+    });
+  });
+
+  it("reports an existing unowned incoming destination as a conflict", () => {
+    expect(classifyUpdateFile(file({
+      ownership: "unmanaged",
+      incomingOwnership: "managed",
+      incomingOnly: true,
+      localState: "present",
+      currentHash: hash("c"),
+      baselineHash: undefined,
+      baselineState: "not-applicable",
+    }))).toMatchObject({
+      classification: "destination-conflict",
+      defaultAction: "keep-local",
+      allowedActions: ["keep-local", "skip", "review"],
+    });
+  });
+
+  it.each(["shared-entrypoint", "user-config"] as const)(
     "does not baseline-sync converged %s files",
     (ownership) => {
       expect(
@@ -66,6 +131,14 @@ describe("classifyUpdateFile", () => {
       });
     },
   );
+
+  it("protects an installed managed destination when incoming ownership becomes user-controlled", () => {
+    expect(classifyUpdateFile(file({ incomingOwnership: "user-config" }))).toMatchObject({
+      classification: "ownership-protected",
+      defaultAction: "keep-local",
+      allowedActions: ["keep-local", "skip", "review"],
+    });
+  });
 
   it("preserves local content when only local changed", () => {
     expect(
@@ -363,12 +436,34 @@ describe("classifyUpdate", () => {
         destination: "c.md",
         ownership: "shared-entrypoint",
       }),
+      file({
+        destination: "d.md",
+        ownership: "unmanaged",
+        incomingOwnership: "managed",
+        incomingOnly: true,
+        localState: "missing",
+        currentHash: undefined,
+        baselineHash: undefined,
+        baselineState: "not-applicable",
+      }),
+      file({
+        destination: "e.md",
+        ownership: "unmanaged",
+        incomingOwnership: "managed",
+        incomingOnly: true,
+        localState: "present",
+        currentHash: hash("d"),
+        baselineHash: undefined,
+        baselineState: "not-applicable",
+      }),
     ]);
 
     expect(result.summary).toMatchObject({
       "upstream-only": 1,
       "local-only": 1,
       "ownership-protected": 1,
+      "incoming-only": 1,
+      "destination-conflict": 1,
     });
   });
 

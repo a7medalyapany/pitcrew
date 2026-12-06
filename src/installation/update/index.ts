@@ -4,6 +4,7 @@ export { planUpdate } from "./plan-update.js";
 export type { PlanUpdateOptions } from "./plan-update.js";
 
 export type {
+  IncomingUpdateOwnership,
   InspectedUpdateFile,
   PlannedUpdateFile,
   UpdateAction,
@@ -12,6 +13,7 @@ export type {
   UpdateFileDecision,
   UpdateFileInput,
   UpdateFileState,
+  UpdateOwnership,
   UpdateInspection,
   UpdatePlan,
 } from "./types.js";
