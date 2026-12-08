@@ -9,6 +9,13 @@ import {
   InitCommandError,
   prepareInit,
 } from "./commands/init.js";
+import {
+  applyPreparedUpdate,
+  formatUpdatePreview,
+  prepareUpdate,
+  runInteractiveUpdate,
+  UpdateCommandError,
+} from "./commands/update.js";
 
 const program = new Command();
 
@@ -47,6 +54,59 @@ program
     }
 
     process.exitCode = outcome.exitCode;
+  });
+
+program
+  .command("update")
+  .description("Preview and apply approved updates to a Pitcrew installation.")
+  .argument("[target]", "Existing project directory", ".")
+  .option("--force", "Choose upstream content for eligible locally modified managed files")
+  .option("--approve <path>", "Explicitly approve one exact file destination; repeat for every file", collect, [])
+  .option("--json", "Print machine-readable output")
+  .action(async (target: string, options: OptionValues) => {
+    try {
+      let prepared = await prepareUpdate({ targetPath: target, force: Boolean(options.force) });
+      if (!options.json) console.log(formatUpdatePreview(prepared));
+      let approvedPaths = options.approve as string[];
+      if (!options.json && !options.force && approvedPaths.length === 0 && process.stdin.isTTY && process.stdout.isTTY) {
+        const interactive = await runInteractiveUpdate(prepared);
+        prepared = interactive.prepared;
+        approvedPaths = [...interactive.approvedPaths];
+        console.log("\nReviewed update plan:");
+        console.log(formatUpdatePreview(prepared));
+      }
+      if (approvedPaths.length === 0 && prepared.requiredApprovalPaths.length > 0) {
+        if (options.json) console.log(formatUpdatePreview(prepared, true));
+        process.exitCode = 2;
+        return;
+      }
+      const result = await applyPreparedUpdate(prepared, approvedPaths);
+      const summary = {
+        transactionId: result.transactionId,
+        status: result.status,
+        updated: prepared.plan.operations.map((operation) => operation.destination),
+        preserved: prepared.plan.preserved,
+        skipped: prepared.plan.skipped,
+        unresolved: prepared.unresolved,
+        lockReleaseFailed: result.lockReleaseFailed === true,
+      };
+      if (options.json) console.log(JSON.stringify({ preview: JSON.parse(formatUpdatePreview(prepared, true)), result: summary }, null, 2));
+      else {
+        console.log("\nUpdate transaction committed.");
+        console.log(`  Transaction: ${summary.transactionId}`);
+        console.log(`  Updated: ${summary.updated.length}`);
+        if (summary.preserved.length) console.log(`  Preserved local files: ${summary.preserved.join(", ")}`);
+        if (summary.skipped.length) console.log(`  Skipped: ${summary.skipped.join(", ")}`);
+        if (summary.unresolved.length) console.log(`  Needs manual review: ${summary.unresolved.join(", ")}`);
+        if (summary.lockReleaseFailed) console.log("  Warning: the update committed, but its mutation lock could not be released. Preserve the lock file for review before another mutation.");
+      }
+      process.exitCode = summary.unresolved.length ? 2 : 0;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unexpected error";
+      if (options.json) console.error(JSON.stringify({ error: message, code: error instanceof UpdateCommandError ? error.code : "OPERATIONAL_FAILURE" }));
+      else console.error(`pitcrew update: ${message}`);
+      process.exitCode = error instanceof UpdateCommandError && error.code === "INVALID_INPUT" ? 3 : error instanceof UpdateCommandError && error.code === "APPROVAL_MISMATCH" ? 2 : 1;
+    }
   });
 
 program

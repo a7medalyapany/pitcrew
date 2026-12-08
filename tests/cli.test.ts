@@ -142,3 +142,17 @@ describe("check CLI integration", () => {
     expect(await readFile(sentinelPath, "utf8")).toBe(originalContent);
   });
 });
+
+describe("update CLI integration", () => {
+  it("reports that an installation is required without modifying the target", async () => {
+    const target = await makeTarget();
+    const before = await readdir(target);
+
+    const result = runCli(["update", target, "--json"], target);
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stderr)).toMatchObject({ code: "NOT_INSTALLED" });
+    expect(await readdir(target)).toEqual(before);
+  });
+});

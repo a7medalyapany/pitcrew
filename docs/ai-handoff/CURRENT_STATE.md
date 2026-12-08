@@ -8,6 +8,7 @@ Snapshot date: 2026-12-08
 - Follow-up documentation PR #2 is open from `m4.2.3a-mutation-lock`; its CI matrix also passed on Linux, macOS, and Windows with Node 22, 24, and 26.
 - The owner approved the ambiguous-journal policy in `DECISIONS.md`.
 - M4.2.3b is complete after focused acceptance tests, broader local verification, and independent architecture/security/test reviews.
+- M4.3 `pitcrew update` is implemented and locally verified; see the M4.3 record below and `docs/implementation-log.md`.
 
 ## Repository baseline
 
@@ -71,8 +72,8 @@ It must not mutate files, repair state, execute scripts, or access the network.
 | Milestone | Scope                       | Status      |
 | --------- | --------------------------- | ----------- |
 | M4.1      | Read-only check             | Complete    |
-| M4.2      | Safe update engine          | In progress |
-| M4.3      | Interactive update workflow | Pending     |
+| M4.2      | Safe update engine          | Complete    |
+| M4.3      | Interactive update workflow | Complete    |
 | M4.4      | Safe uninstall              | Pending     |
 | M4.5      | Lifecycle E2E tests         | Pending     |
 
@@ -171,6 +172,24 @@ Inspect:
 - Relevant tests.
 
 M4.2.3b verification: focused transaction/update acceptance tests, the full suite, typecheck, build, diff check, fixture check, and independent architecture/security/test reviews passed. Hosted CI passed all 9 Linux/macOS/Windows and Node 22/24/26 jobs for commit `e63d8e3` (run `48130053817`). The approved ambiguous-journal policy is enforced at the transaction boundary. The portable path check-to-unlink TOCTOU limitation remains documented.
+
+## M4.3 completion
+
+The `pitcrew update [target]` command prepares a read-only preview using the
+installed profile, adapters, and safely validated project configuration. It
+supports interactive keep/replace/skip choices for both-changed managed files
+and asks for approval at each exact write destination. Non-interactive use
+requires repeated `--approve <path>` options. `--force` selects upstream
+content only for eligible both-changed managed files and does not bypass those
+approvals. Review-only items are skipped and reported. The command delegates
+execution to the established update transaction layer.
+
+Verification observed in this working tree: focused update/CLI/executor tests
+passed (3 files / 25 tests); typecheck, build, diff check, and fixture check
+passed. The complete suite passed using the threads pool (47 files / 413
+tests). The default fork pool showed worker errors in two attempts; the
+manifest storage suite passed when run directly. Hosted CI has not been run for
+these uncommitted changes.
 
 ### Owner-approved policy update — 2026-12-06
 

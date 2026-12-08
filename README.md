@@ -13,7 +13,7 @@ Pitcrew is in early development. The initial install workflow (M2.7) and all fou
 
 Adapter compatibility and destination collision coverage are implemented and tested.
 
-No universal skill or subagent content is bundled yet. Claude commands, hooks, permissions, settings, MCP configuration, and global configuration are not installed or modified. The read-only `check` command is implemented. Update planning, valid-journal scope inspection, and the standalone mutation-lock primitive are implemented. Journal-gated mutation wiring and update execution remain future work; ambiguous journals will block all mutations in their affected canonical installation root, without automatic recovery. The user-facing update workflow and uninstall remain future work.
+No universal skill or subagent content is bundled yet. Claude commands, hooks, permissions, settings, MCP configuration, and global configuration are not installed or modified. The read-only `check` command and safe update engine are implemented, including journal-gated transactions and the interactive `update` workflow. Safe uninstall remains future work.
 
 Pitcrew preserves existing user content and requires review of the installation preview and exact destination approvals before applying changes.
 
@@ -49,7 +49,7 @@ pnpm build
 - The planner consumes explicit rendered outputs, target inspection, a project snapshot, and optional validated ownership metadata. It returns immutable proposed operations, conflicts, and manual actions.
 - The preview consumes an install plan and produces deterministic text or JSON. It never grants approval.
 - The manifest/storage layer validates existing installation metadata, verifies managed baseline hashes, and prepares manifest/baseline files as explicit operations in the install plan. It never writes files; only the transaction layer applies the approved plan.
-- `applyInstallPlan()` is the only filesystem mutation primitive. The `init` orchestrator filters unresolved conflict/manual-action operations into a safe apply plan, while preserving those decisions in the installation manifest. The transaction requires exact destination approvals for every file create/update, verifies rendered content hashes, and revalidates destination preconditions.
+- The transaction layer is the only code that mutates project files. Install and update orchestration prepare separate plans and delegate approved operations to the shared transaction executor. Exact destination approvals, rendered content hashes, and destination preconditions are verified before writes.
 - File updates are backed up under `.agent-workflow/transactions/`; temporary files are created beside their destination before rename. Transaction journals record applying, committed, or incomplete rollback state.
 - On failure, the transaction attempts a conservative rollback and refuses to overwrite files whose contents changed after the transaction wrote them. Backups and journals are retained after success for later manifest/recovery integration.
 - `pitcrew init [target]` is wired to the shared core workflow. Without approvals it is preview-only; `--dry-run` guarantees no writes. Use repeated `--approve <exact-path>` flags to authorize every file destination shown by the preview. The Generic adapter installs `AI_WORKFLOW.md` as a manual-discovery fallback. The Codex adapter uses the shared `AGENTS.md` entrypoint and maps future canonical skill assets to `.agents/skills/`; it does not modify global Codex configuration.
@@ -78,4 +78,21 @@ See [`docs/execution-roadmap.md`](docs/execution-roadmap.md) for milestone statu
 pnpm dev -- init . --dry-run
 ```
 
-The preview prints the exact repeated `--approve <path>` flags required for that project. Copy every one into the next `init` invocation, including generated configuration, manifest, and managed baseline files. Existing `AGENTS.md`/`CLAUDE.md` entrypoints and user configuration are never merged or overwritten automatically. An existing Pitcrew manifest causes `init` to stop; update execution and the interactive update workflow are separate lifecycle work.
+The preview prints the exact repeated `--approve <path>` flags required for that project. Copy every one into the next `init` invocation, including generated configuration, manifest, and managed baseline files. Existing `AGENTS.md`/`CLAUDE.md` entrypoints and user configuration are never merged or overwritten automatically. An existing Pitcrew manifest causes `init` to stop.
+
+## Updating an installation
+
+```bash
+# Show the update plan. In a terminal, Pitcrew asks about conflicting local changes
+pnpm dev -- update .
+
+# Non-interactive replacement of eligible local/upstream conflicts
+pnpm dev -- update . --force --approve workflow/task-lifecycle.md
+```
+
+Local modifications are preserved by default. Interactive users can keep local
+content, choose upstream content, or skip a both-changed managed file. Every
+write still needs exact destination approval. `--force` selects upstream
+content for eligible both-changed files; it does not supply destination
+approvals or override ownership, path, backup, or transaction checks. Pitcrew
+does not merge file contents automatically.
