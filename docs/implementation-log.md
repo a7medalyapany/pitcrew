@@ -874,14 +874,25 @@ M4.2.3b is now the next ready milestone. Its implementation, tests, and reviews 
 
 ### M4.3 — Interactive update workflow
 
-**Status: Pending.**
+**Status: Complete — 2026-12-08.**
 
-- Add the user-facing `pitcrew update` command and a clear preview of planned actions.
-- Ask for an explicit decision when an update would replace locally modified content.
-- Preserve local modifications by default when no replacement decision is made.
-- Support the agreed `--force` option as an explicit non-interactive replacement path. Its argument validation and confirmation behavior must be implemented and tested without weakening path-specific safety.
-- Report updated, preserved, skipped, and unresolved files clearly.
-- Keep command orchestration separate from inspection/planning and filesystem execution.
+- Added `src/commands/update.ts` for read-only preparation, exact path approval validation, terminal conflict choices, and deterministic preview/result data.
+- Added `pitcrew update [target]` to `src/cli.ts`. It renders the bundled template using the installed profile, adapters, and validated project configuration, then delegates plan execution to the M4.2 update executor.
+- Both-changed managed files default to keeping local content. Interactive users can select upstream replacement or skip. Declined write approvals are replanned as skips.
+- `--force` selects upstream content only for eligible both-changed managed files. Every write still requires an exact repeated `--approve <path>` option; `--force` does not grant destination approval.
+- Review-only items are skipped for the run and reported; output lists planned, preserved, skipped, unresolved, and committed transaction details.
+- Added `tests/commands/update.test.ts` and CLI coverage in `tests/cli.test.ts`.
+- No transaction behavior, planner policy, automatic merging, or conflict-content synthesis was added.
+
+### M4.3 verification
+
+- `pnpm typecheck` passed.
+- Focused update/CLI/executor verification passed: 3 files / 25 tests.
+- The standard fork-pool full-suite run had worker process errors; a rerun had 389 passing tests and one worker startup syntax error. The failing manifest storage suite passed directly (16/16).
+- Full suite passed with `pnpm exec vitest run --maxWorkers=1 --pool=threads`: 47 files / 413 tests.
+- `pnpm build` passed.
+- `git diff --check` and `git diff --exit-code -- fixtures/landing-main/` passed.
+- No hosted CI was run. The local changes are uncommitted.
 
 M4.3 must not add automatic three-way merging. Conflicts are resolved through explicit user choices, not synthesized merged file contents.
 
@@ -902,9 +913,9 @@ M4.3 must not add automatic three-way merging. Conflicts are resolved through ex
 
 M0, M1, M2.1–M2.7, M3.1–M3.5, and the M4.0 lifecycle-foundation refactor are complete. The four runtime adapters are registered and integrated into the initial install workflow, with different capability levels and explicit limitations.
 
-M4.1 (`check`) is complete and strictly read-only. The next implementation milestone is M4.2, the safe update engine. Its inspection, classification, and planning foundation is already implemented; remaining work includes safe execution, revalidation, transactional writes, rollback/recovery behavior, and baseline synchronization.
+M4.1 (`check`) is complete and strictly read-only. M4.2 safe update-engine execution and M4.3 interactive `update` workflow are complete. The next implementation milestone is M4.4 safe `uninstall`; M4.5 lifecycle end-to-end tests follow it.
 
-M4.3 is the interactive `update` workflow. The approved initial-release behavior is to preserve local modifications by default, require explicit user choice before replacing conflicting local content, and provide the agreed `--force` path for intentional replacement. Automatic three-way merging is explicitly out of scope for the initial release. M4.4 safe `uninstall` and M4.5 lifecycle end-to-end tests follow.
+The approved M4.3 behavior preserves local modifications by default and requires an explicit choice before replacing a both-changed managed file. `--force` selects upstream content for eligible conflicts but still requires exact `--approve <path>` approvals. Automatic three-way merging is explicitly out of scope for the initial release.
 
 The December 4 product decision supersedes the historical build specification's three-way merge requirements. The December 6 approved decisions add new-asset updates and scoped interrupted-transaction blocking as recorded in the current roadmap and `docs/ai-handoff/DECISIONS.md`. The original specification remains historical context; later approved decisions and current roadmap/log govern scope.
 

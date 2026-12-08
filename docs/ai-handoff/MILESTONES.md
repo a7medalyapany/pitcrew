@@ -46,11 +46,11 @@ Must remain read-only.
 
 ## M4.2 — Safe update engine
 
-In progress. M4.2 is decomposed as follows:
+Completed. M4.2 is decomposed as follows:
 
 - **M4.2.1 — Update contracts and incoming-only planning:** complete; deterministic plan identity, incoming-only asset representation, and protected-file classification. Read-only.
 - **M4.2.2 — Valid-journal scope inspection:** complete; expose validated scope for valid journals and classify destination overlap. Read-only.
-- **M4.2.3a — Shared mutation-lock primitive:** complete; exclusive acquisition and ownership-checked release, with stale/invalid locks failing closed and no auto-steal. Does not inspect or choose journal policy and is not wired into mutation paths.
+- **M4.2.3a — Shared mutation-lock primitive:** complete; exclusive acquisition and ownership-checked release, with stale/invalid locks failing closed and no auto-steal.
 - **M4.2.3b — Journal-gated mutation wiring and update execution:** complete under the owner-approved ambiguous-journal policy; transaction coordination, update execution, focused acceptance tests, broader verification, and independent reviews are complete. See `docs/implementation-log.md` for observed evidence and limitations.
 
 For valid journals, use validated roots and destinations with the approved
@@ -61,50 +61,30 @@ by itself unresolved. Preserve evidence, do not automatically recover, and do
 not block unrelated roots. See `docs/ai-handoff/DECISIONS.md` for the full
 approved policy and `docs/implementation-log.md` for evidence.
 
-Existing foundation:
-
-- Update types.
-- Update classification.
-- Update inspection.
-- Update planning.
-- Read-only plans.
-
-Remaining:
-
-- Approved plan execution.
-- Immediate precondition validation.
-- Transaction integration.
-- Backup and rollback.
-- Detect and report unresolved transactions; block conflicting mutations within the affected installation and preserve evidence. No automatic recovery.
-- Baseline synchronization.
-- Add incoming-only assets as previewed, explicitly approved managed operations; preserve existing unmanaged destinations as conflicts.
-- Synchronize manifest/baseline records only after transaction success.
-- Detect/report unresolved transactions and block conflicting mutations within the affected installation. Preserve evidence; do not auto-resume, complete, or roll back.
-- Security and regression tests.
-
-For valid journals, use canonical `targetRoot` and validated destinations to
-identify overlapping operations, including case-insensitive and parent/child
-overlaps. An unresolved unreadable, invalid, incomplete, or authoritatively
-referenced missing journal blocks all mutations in its affected canonical
-installation root. A missing journal without an authoritative reference does
-not alone indicate an unresolved transaction. Preserve evidence and do not
-automatically recover; dedicated recovery is outside M4.2.
-
-No automatic three-way merge.
+M4.2 delivers read-only update inspection/planning and exact approved execution
+through the shared transaction layer, including baseline/manifest
+synchronization, incoming-only assets, mutation locking, and unresolved-journal
+gating under the owner-approved policy. Local modifications are preserved by
+default. Automatic three-way merge and recovery remain out of scope.
 
 ## M4.3 — Interactive update workflow
 
-Pending.
+Completed. `pitcrew update` loads the installed project configuration safely,
+renders the current bundled template for the installed profile/adapters, and
+prepares a read-only update plan. Interactive terminals can choose to keep,
+replace with upstream, or skip both-changed managed files and approve each
+write destination individually. Non-interactive execution requires exact
+repeated `--approve <path>` options. `--force` selects upstream content only
+for eligible both-changed managed files and still requires every exact path
+approval. Locally changed files are preserved by default; manual-review items
+are skipped and reported. No automatic merge behavior was added.
 
-Expected responsibilities:
-
-- User-facing update command.
-- Preview.
-- Explicit decisions for conflicts.
-- Preserve local changes by default.
-- Explicit replacement path.
-- Clear result reporting.
-- CLI orchestration separated from planning/execution.
+Verification for this implementation: typecheck passed; focused CLI/update and
+executor tests passed (3 files / 25 tests); full suite passed with the threads
+pool (47 files / 413 tests); build passed; `git diff --check` and fixture check
+passed. The default fork-pool full-suite attempt encountered worker failures;
+the manifest storage suite passed directly and the full suite passed with
+`--pool=threads`.
 
 ## M4.4 — Safe uninstall
 
