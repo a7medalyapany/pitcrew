@@ -5,6 +5,7 @@ export type InstallTransactionErrorCode =
   | "UNSAFE_PATH"
   | "PRECONDITION_FAILED"
   | "CONTENT_MISMATCH"
+  | "MUTATION_BLOCKED"
   | "TRANSACTION_FAILED"
   | "ROLLBACK_INCOMPLETE";
 

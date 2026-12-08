@@ -51,7 +51,7 @@ In progress. M4.2 is decomposed as follows:
 - **M4.2.1 — Update contracts and incoming-only planning:** complete; deterministic plan identity, incoming-only asset representation, and protected-file classification. Read-only.
 - **M4.2.2 — Valid-journal scope inspection:** complete; expose validated scope for valid journals and classify destination overlap. Read-only.
 - **M4.2.3a — Shared mutation-lock primitive:** complete; exclusive acquisition and ownership-checked release, with stale/invalid locks failing closed and no auto-steal. Does not inspect or choose journal policy and is not wired into mutation paths.
-- **M4.2.3b — Journal-gated mutation wiring and update execution:** ready under the owner-approved ambiguous-journal policy; implementation has not started.
+- **M4.2.3b — Journal-gated mutation wiring and update execution:** complete under the owner-approved ambiguous-journal policy; transaction coordination, update execution, focused acceptance tests, broader verification, and independent reviews are complete. See `docs/implementation-log.md` for observed evidence and limitations.
 
 For valid journals, use validated roots and destinations with the approved
 same-root overlap policy. An unresolved unreadable, invalid, incomplete, or

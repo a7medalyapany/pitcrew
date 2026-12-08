@@ -1,13 +1,13 @@
 # Pitcrew — Current Project State
 
-Snapshot date: 2026-12-06
+Snapshot date: 2026-12-08
 
 ## Current session update
 
 - PR #1 was merged at `6bfa85f`; its implementation commit `3d9c09f` passed GitHub CI on Linux, macOS, and Windows with Node 22, 24, and 26.
 - Follow-up documentation PR #2 is open from `m4.2.3a-mutation-lock`; its CI matrix also passed on Linux, macOS, and Windows with Node 22, 24, and 26.
 - The owner approved the ambiguous-journal policy in `DECISIONS.md`.
-- M4.2.3b is the next ready milestone. Its implementation has not started in this session.
+- M4.2.3b is complete after focused acceptance tests, broader local verification, and independent architecture/security/test reviews.
 
 ## Repository baseline
 
@@ -133,7 +133,7 @@ ambiguous journal state. See `DECISIONS.md` for the complete decision.
 - M4.2.1 (contracts, plan identity, incoming-only planning, protected-file classification) is complete and independent of journal mutation behavior.
 - M4.2.2 (validated valid-journal scope and pure overlap classification) is complete and remains read-only.
 - M4.2.3a (standalone shared mutation-lock primitive with fail-closed stale/invalid behavior) is complete; it does not select journal behavior and is not wired into mutation paths.
-- M4.2.3b (journal-gated mutation wiring and update transaction execution) is now ready under the owner-approved ambiguous-journal policy. No implementation has started.
+- At the 2026-12-06 audit checkpoint, M4.2.3b was ready under the owner-approved ambiguous-journal policy and had not started; implementation began on 2026-12-08.
 
 ### M4.2.1 completion — 2026-12-06
 
@@ -153,11 +153,11 @@ Automatic three-way merging is explicitly excluded.
 - Focused lock tests: 1 file / 9 tests passed. Full suite: 44 files / 392 tests passed. Typecheck and build passed.
 - Independent architect, security, and test reviewers found no blocking findings. POSIX group/other-writable metadata is rejected without changing permissions.
 - The final path check followed by unlink has a documented, unavoidable portable Node TOCTOU window. Lock-release behavior after a committed transaction remains for M4.2.3b.
-- M4.2.3b is the next ready milestone. Its ambiguous-journal policy is approved and recorded in `DECISIONS.md`; its implementation has not started.
+- At the 2026-12-06 checkpoint, M4.2.3b was the next ready milestone. Its ambiguous-journal policy is approved and recorded in `DECISIONS.md`; implementation began on 2026-12-08.
 
-## Immediate next step
+## Current M4.2.3b progress
 
-M4.2.3b is ready. The standalone lock primitive is complete but unwired. The next session may implement the approved journal policy and update transaction execution; it must not begin automatic recovery or modify ambiguous journal evidence.
+M4.2.3b is complete. The standalone lock is wired into install and update transactions. Valid unresolved journals are checked for destination overlap, while ambiguous journal metadata blocks the affected root. The update executor builds transactional destination, baseline, and manifest writes from an approved `UpdatePlan`, including missing parent directories for approved incoming assets. Do not begin automatic recovery or modify ambiguous existing journal evidence.
 
 Inspect:
 
@@ -170,7 +170,7 @@ Inspect:
 - Check command.
 - Relevant tests.
 
-Mutation execution remains unimplemented pending M4.2.3b. Its ambiguous-journal behavior is approved: block all mutations in the affected canonical installation root when an unresolved journal cannot be validated or is missing despite an authoritative reference; preserve evidence and do not automatically recover.
+M4.2.3b verification: focused transaction/update acceptance tests, the full suite, typecheck, build, diff check, fixture check, and independent architecture/security/test reviews passed. The approved ambiguous-journal policy is enforced at the transaction boundary. The portable path check-to-unlink TOCTOU limitation remains documented; hosted cross-platform CI for this local worktree was not run.
 
 ### Owner-approved policy update — 2026-12-06
 

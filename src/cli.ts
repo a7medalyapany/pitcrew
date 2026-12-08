@@ -149,6 +149,7 @@ program
               detection: prepared.detection,
               preview: prepared.preview,
               transaction: result.transaction,
+              lockReleaseFailed: result.transaction.lockReleaseFailed === true,
               manifestPath: result.manifestPath,
               preservedConflicts: result.conflicts.map((item) => ({
                 destination: item.destination,
@@ -164,6 +165,9 @@ program
         console.log(formatInitResult(prepared));
         console.log("\nInstallation committed.");
         console.log(`  Transaction: ${result.transaction.transactionId}`);
+        if (result.transaction.lockReleaseFailed) {
+          console.log("  Warning: the installation committed, but its mutation lock could not be released. Preserve the lock file for review before another mutation.");
+        }
         console.log(`  Manifest: ${result.manifestPath}`);
         const changedFiles = result.transaction.applied.filter(
           (item) => item.kind === "createFile" || item.kind === "updateFile",
