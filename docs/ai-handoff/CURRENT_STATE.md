@@ -170,7 +170,7 @@ Inspect:
 - Check command.
 - Relevant tests.
 
-M4.2.3b verification: focused transaction/update acceptance tests, the full suite, typecheck, build, diff check, fixture check, and independent architecture/security/test reviews passed. The approved ambiguous-journal policy is enforced at the transaction boundary. The portable path check-to-unlink TOCTOU limitation remains documented; hosted cross-platform CI for this local worktree was not run.
+M4.2.3b verification: focused transaction/update acceptance tests, the full suite, typecheck, build, diff check, fixture check, and independent architecture/security/test reviews passed. Hosted CI passed all 9 Linux/macOS/Windows and Node 22/24/26 jobs for commit `e63d8e3` (run `48130053817`). The approved ambiguous-journal policy is enforced at the transaction boundary. The portable path check-to-unlink TOCTOU limitation remains documented.
 
 ### Owner-approved policy update — 2026-12-06
 
