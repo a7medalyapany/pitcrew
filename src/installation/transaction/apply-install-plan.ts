@@ -3,7 +3,10 @@ import { constants } from "node:fs";
 import { link, lstat, mkdir, open, readFile, realpath, rename, rmdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { InstallOperation, InstallPlan } from "../../planning/types.js";
+import { inspectTransactions, classifyTransactionDestinationOverlap } from "../../inspection/transaction-inspection.js";
+import { inspectInstallationState } from "../manifest/storage.js";
 import { InstallTransactionError } from "./errors.js";
+import { acquireMutationLock } from "./mutation-lock.js";
 
 const SHA256 = /^[a-f0-9]{64}$/i;
 const MAX_FILES = 10_000;
@@ -35,6 +38,8 @@ export interface InstallTransactionResult {
   readonly applied: readonly AppliedInstallOperation[];
   readonly backupDirectory: string;
   readonly journalPath: string;
+  /** True when the transaction committed but its coordination lock could not be released. */
+  readonly lockReleaseFailed?: true;
 }
 
 interface JournalEntry {
@@ -52,6 +57,34 @@ interface JournalEntry {
  * files and backups live beneath the target root, so renames stay on one FS.
  */
 export async function applyInstallPlan(input: ApplyInstallPlanInput): Promise<InstallTransactionResult> {
+  const { plan } = input;
+  if (!plan || !isAbsolute(plan.targetRoot) || !Array.isArray(plan.operations)) {
+    throw new InstallTransactionError("INVALID_PLAN", "A valid install plan with an absolute target root is required.");
+  }
+  const root = await verifyRoot(plan.targetRoot);
+  const lock = await acquireMutationLock(root);
+  let committed: InstallTransactionResult | undefined;
+  let failure: unknown;
+  try {
+    await assertMutationAllowed(root, plan.operations.filter((operation) => operation.kind !== "skip").map((operation) => operation.destination));
+    committed = await applyInstallPlanUnlocked(input);
+  } catch (error) {
+    failure = error;
+  }
+  try {
+    await lock.release();
+  } catch (error) {
+    if (committed) return Object.freeze({ ...committed, lockReleaseFailed: true });
+    if (failure instanceof Error) {
+      throw new InstallTransactionError("TRANSACTION_FAILED", "Install failed and the mutation lock could not be released; preserve the lock for review.", undefined, { cause: failure });
+    }
+    throw error;
+  }
+  if (failure !== undefined) throw failure;
+  return committed!;
+}
+
+async function applyInstallPlanUnlocked(input: ApplyInstallPlanInput): Promise<InstallTransactionResult> {
   const { plan } = input;
   if (!plan || !isAbsolute(plan.targetRoot) || !Array.isArray(plan.operations)) {
     throw new InstallTransactionError("INVALID_PLAN", "A valid install plan with an absolute target root is required.");
@@ -127,12 +160,13 @@ export async function applyInstallPlan(input: ApplyInstallPlanInput): Promise<In
     startedAt: new Date().toISOString(),
     entries,
   };
-  await writeJournal(journalPath, journal);
-
   const applied: AppliedInstallOperation[] = [];
   const createdDirectories: string[] = [];
   const temporaryFiles: string[] = [];
+  let journalPublished = false;
   try {
+    await writeJournal(journalPath, journal);
+    journalPublished = true;
     for (const operation of plan.operations) {
       if (operation.kind === "skip") continue;
       if (operation.kind === "createDirectory") {
@@ -208,6 +242,12 @@ export async function applyInstallPlan(input: ApplyInstallPlanInput): Promise<In
       journalPath: relative(root, journalPath).split(sep).join("/"),
     });
   } catch (cause) {
+    if (!journalPublished) {
+      throw new InstallTransactionError("TRANSACTION_FAILED", "The transaction journal could not be safely published; no destination changes were made. Preserve the transaction directory for review.", {
+        transactionId,
+        journalPath: relative(root, journalPath).split(sep).join("/"),
+      }, { cause });
+    }
     const rollbackErrors: string[] = [];
     for (const path of temporaryFiles.reverse()) {
       try { await unlink(path); } catch (error) { if (!isCode(error, "ENOENT")) rollbackErrors.push(`temp:${path}`); }
@@ -337,6 +377,52 @@ async function revalidateOne(root: string, operation: InstallOperation, contents
       throw precondition(operation, "Managed file no longer matches the inspected hash; refusing to replace it.");
     }
     if (!contents.has(operation.destination)) throw new InstallTransactionError("CONTENT_MISMATCH", "Update content is missing.", { destination: operation.destination });
+  }
+}
+
+/** Apply the approved journal policy while holding the per-installation lock. */
+async function assertMutationAllowed(root: string, destinations: readonly string[]): Promise<void> {
+  const report = await inspectTransactions(root);
+  let referencedTransactionIds = new Set<string>();
+  try {
+    const installation = await inspectInstallationState(root);
+    if (installation.status === "installed") {
+      referencedTransactionIds = new Set(
+        installation.manifest.files.flatMap((file) => {
+          const match = file.backupPath?.match(/^\.agent-workflow\/transactions\/([a-zA-Z0-9][a-zA-Z0-9._-]{0,79})\/backups\//);
+          return match ? [match[1]!] : [];
+        }),
+      );
+    }
+  } catch (error) {
+    throw new InstallTransactionError("MUTATION_BLOCKED", "Installation ownership metadata cannot be validated; no mutation was performed.", undefined, { cause: error });
+  }
+
+  const blockingIssues = report.issues.filter((item) =>
+    item.code !== "TRANSACTION_JOURNAL_MISSING" || referencedTransactionIds.has(item.path.split("/")[2] ?? ""),
+  );
+  const inspectedIds = new Set(report.transactions.map((transaction) => transaction.id));
+  const missingReferencedIds = [...referencedTransactionIds].filter((id) => !inspectedIds.has(id));
+  if (missingReferencedIds.length > 0) {
+    throw new InstallTransactionError("MUTATION_BLOCKED", "Installation metadata references a missing transaction journal; preserve the installation for review. No files were changed.", {
+      transactionIds: missingReferencedIds,
+    });
+  }
+  if (blockingIssues.some((item) => item.code !== "TRANSACTION_INTERRUPTED" && item.code !== "TRANSACTION_ROLLBACK_INCOMPLETE")) {
+    throw new InstallTransactionError("MUTATION_BLOCKED", "Transaction metadata is ambiguous or incomplete for this installation; preserve it for review. No files were changed.", {
+      issues: blockingIssues.map(({ code, path }) => ({ code, path })),
+    });
+  }
+
+  for (const scope of report.validatedScopes) {
+    if (scope.status !== "applying" && scope.status !== "rollback-incomplete") continue;
+    const overlap = classifyTransactionDestinationOverlap(scope, root, destinations);
+    if (overlap !== "same-root-disjoint" && overlap !== "different-root") {
+      throw new InstallTransactionError("MUTATION_BLOCKED", "An unresolved transaction overlaps this mutation; preserve its journal and recovery evidence. No files were changed.", {
+        transactionId: scope.id,
+        overlap,
+      });
+    }
   }
 }
 

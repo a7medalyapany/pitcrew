@@ -276,8 +276,10 @@ export function planUpdate(
     conflicts,
   };
 
+  const identity = JSON.stringify(planIdentity);
   return Object.freeze({
-    planId: sha256(JSON.stringify(planIdentity)),
+    planId: sha256(identity),
+    identity,
     targetRoot: inspection.targetRoot,
     templateId: inspection.templateId,
     fromVersion: inspection.currentTemplateVersion,

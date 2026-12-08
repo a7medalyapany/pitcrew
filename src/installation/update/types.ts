@@ -120,6 +120,8 @@ export interface PlannedBaselineSync {
 export interface UpdatePlan {
   /** Deterministic identity of the complete read-only plan; this is not approval. */
   readonly planId: string;
+  /** Canonical serialized identity payload, retained so execution can verify plan integrity. */
+  readonly identity: string;
   readonly targetRoot: string;
   readonly templateId: string;
   readonly fromVersion: string;

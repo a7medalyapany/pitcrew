@@ -87,6 +87,10 @@ export type InstallationState =
       readonly manifest: InstallationManifest;
     };
 
+export type InstallationStateWithManifestHash =
+  | Exclude<InstallationState, { readonly status: "installed" }>
+  | { readonly status: "installed"; readonly manifest: InstallationManifest; readonly manifestHash: string };
+
 /**
  * Prepare the manifest and baseline files as ordinary operations in the same
  * install plan. This function is pure; only applyInstallPlan may write them.
@@ -436,6 +440,13 @@ export function prepareInstallationArtifacts(
  * not a fresh installation.
  */
 export async function inspectInstallationState(targetRoot: string): Promise<InstallationState> {
+  const state = await inspectInstallationStateWithManifestHash(targetRoot);
+  if (state.status !== "installed") return state;
+  return Object.freeze({ status: "installed", manifest: state.manifest });
+}
+
+/** Read and validate manifest bytes once when a caller must bind state to its file hash. */
+export async function inspectInstallationStateWithManifestHash(targetRoot: string): Promise<InstallationStateWithManifestHash> {
   const root = await verifyCanonicalRoot(targetRoot);
   const metadataDirectory = join(root, ".agent-workflow");
   const directoryInfo = await pathInfo(metadataDirectory);
@@ -445,9 +456,9 @@ export async function inspectInstallationState(targetRoot: string): Promise<Inst
   }
 
   const reader = await createSafeFileReader(root);
-  let raw: string;
+  let manifestBytes;
   try {
-    raw = (await reader.read(INSTALLATION_MANIFEST_PATH, MAX_MANIFEST_BYTES)).content.toString("utf8");
+    manifestBytes = await reader.read(INSTALLATION_MANIFEST_PATH, MAX_MANIFEST_BYTES);
   } catch (error) {
     if (error instanceof SafeFileReadError && error.code === "NOT_FOUND") {
       return Object.freeze({ status: "incomplete", reason: "manifest-missing" });
@@ -462,7 +473,7 @@ export async function inspectInstallationState(targetRoot: string): Promise<Inst
   }
 
   let parsedJson: unknown;
-  try { parsedJson = JSON.parse(raw) as unknown; }
+  try { parsedJson = JSON.parse(manifestBytes.content.toString("utf8")) as unknown; }
   catch (error) {
     throw new ManifestStorageError("MANIFEST_INVALID", "Installation manifest is not valid JSON.", undefined, { cause: error });
   }
@@ -470,7 +481,7 @@ export async function inspectInstallationState(targetRoot: string): Promise<Inst
   if (!result.success) {
     throw new ManifestStorageError("MANIFEST_INVALID", "Installation manifest does not match the supported schema.", { issues: result.error.issues });
   }
-  return deepFreeze({ status: "installed" as const, manifest: result.data });
+  return deepFreeze({ status: "installed" as const, manifest: result.data, manifestHash: manifestBytes.sha256 });
 }
 
 /**

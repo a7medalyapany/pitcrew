@@ -909,3 +909,27 @@ M4.3 is the interactive `update` workflow. The approved initial-release behavior
 The December 4 product decision supersedes the historical build specification's three-way merge requirements. The December 6 approved decisions add new-asset updates and scoped interrupted-transaction blocking as recorded in the current roadmap and `docs/ai-handoff/DECISIONS.md`. The original specification remains historical context; later approved decisions and current roadmap/log govern scope.
 
 The `landing-main` fixture remains a local reference project only and must not be modified as part of implementation or documentation work.
+
+## 2026-12-08 — M4.2.3b implementation started
+
+**Status: In progress; this is not a milestone completion record.**
+
+- Read-only audit confirmed that update inspection/planning exists, `applyInstallPlan()` was the only transaction executor, the mutation lock was standalone, and journal inspection exposed validated scopes without applying policy.
+- The install transaction boundary now acquires the shared lock, blocks ambiguous transaction metadata at the affected root, and applies validated destination-overlap checks to unresolved valid journals. Missing journals block only when referenced by a validated manifest backup path; an unreferenced journal-less transaction directory does not block.
+- Added `applyUpdatePlan()` to retain the separate `UpdatePlan` contract while mapping approved writes and generated manifest/baseline synchronization into the existing transaction executor. Plan identity payloads are retained and checked at execution. Initial journal publication is now inside the executor failure boundary. A committed transaction reports lock-release failure without attempting rollback.
+- The executor preserves unmanaged incoming destinations through existing planner decisions and blocks unresolved review choices. Manifest and baseline synchronization is part of the same transaction as destination writes.
+- Observed verification: final `pnpm typecheck`, `pnpm build`, `git diff --check`, and `git diff --exit-code -- fixtures/landing-main/` passed. Multiple typecheck attempts exited 139 without diagnostics; reruns passed. Earlier typecheck attempts identified implementation typing issues, which were corrected.
+- This section records the implementation-start checkpoint. The final completion evidence and follow-up parent-directory fix are recorded below.
+
+## 2026-12-08 — M4.2.3b completion
+
+**Status: Complete.** The transaction layer now coordinates install and update mutations with the shared exclusive lock and approved journal policy. `applyUpdatePlan()` verifies plan identity and exact operation approvals, revalidates installed manifest, destination, and baseline state, and delegates destination, missing parent directory, baseline, and manifest writes to the existing transactional executor. Incoming unmanaged destinations remain conflicts; metadata-only skipped updates use the transaction boundary. Lock-release failure after commit is surfaced without rollback.
+
+- Added real temporary-filesystem update executor coverage for approvals, nested incoming assets and parent creation, unmanaged conflict preservation, successful manifest/baseline synchronization, stale destination and baseline rejection, metadata-only skipped updates, valid journal overlap/disjoint behavior, malformed/oversized/referenced-missing journal blocking, unreferenced missing journal allowance, unrelated-root isolation, and lock contention.
+- Added deterministic `link()` failure injection after destination publication. The rollback test confirms destination and baseline restoration, unchanged manifest version, and retained `rolled-back` journal evidence. A separate injected lock unlink failure confirms committed content and metadata remain committed and the result reports `lockReleaseFailed`.
+- Focused transaction/update verification: 7 files / 79 tests passed before final additions; final focused executor and rollback suites: 2 files / 16 tests passed.
+- Full suite: `pnpm exec vitest run --maxWorkers=1` — final clean rerun passed, 46 files / 408 tests. The immediately preceding attempt had an unexpected Vitest worker exit (45/46 files, 404 assertions); the clean rerun completed without errors.
+- `pnpm typecheck`, `pnpm build`, and `git diff --check` passed. `git diff --exit-code -- fixtures/landing-main/` passed.
+- Hosted CI first exposed a Windows-only failure in the rollback test's path matching. The fault-injection matcher now normalizes both slash styles. On commit `e63d8e3`, GitHub Actions run `48130053817` passed all 9 jobs across Linux, macOS, and Windows with Node 22, 24, and 26.
+- Independent architecture, security, and test reviewers re-reviewed the implementation and tests after fixes; no blocking findings remain. The architecture review confirmed missing parent directories are now planned inside the same transaction. Security review confirmed ambiguous journal scope, approval, lock-release, and filesystem protections. Test review found no remaining blocking acceptance gap.
+- Known limitation: portable Node.js path APIs cannot eliminate the final lock check-to-unlink TOCTOU window.
